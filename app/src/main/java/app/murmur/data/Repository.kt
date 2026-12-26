@@ -1,0 +1,264 @@
+package app.murmur.data
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import app.murmur.download.Downloads
+import app.murmur.net.Directory
+import app.murmur.net.FeedParser
+import app.murmur.net.NotAFeedException
+import app.murmur.net.Opml
+import app.murmur.net.ParsedEpisode
+import app.murmur.net.ParsedFeed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+
+class Repository(
+    private val context: Context,
+    val db: MurmurDb,
+    private val http: OkHttpClient,
+    private val directory: Directory,
+    private val settings: Settings,
+) {
+    private val queueLock = Mutex()
+
+    // ---- Feeds ----
+
+    /**
+     * Opens whatever address the listener gave: a feed, an Apple Podcasts link or a direct audio file. Returns the id
+     * of the show it belongs to. A show opened this way isn't in the library until the listener subscribes.
+     */
+    suspend fun open(address: String, subscribe: Boolean = false): Long = withContext(Dispatchers.IO) {
+        val url = normalise(address)
+        Directory.appleId(url)?.let { return@withContext open(directory.feedForAppleId(it), subscribe) }
+        val known = db.podcasts().byUrl(url)
+        if (known != null) {
+            if (subscribe) db.podcasts().setSubscribed(known.id, true)
+            // A stale preview is still worth showing when the refresh fails.
+            if (!known.isLocal) runCatching { refresh(known) }
+            return@withContext known.id
+        }
+        val request = Request.Builder().url(url).build()
+        http.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("The server answered with an error (${response.code})")
+            val type = response.header("Content-Type").orEmpty()
+            if (type.startsWith("audio/")) return@withContext addAudioUrl(url)
+            val feed = response.body.byteStream().use(FeedParser::parse)
+            val id = db.podcasts().insert(
+                Podcast(feedUrl = url, title = feed.title, subscribed = subscribe),
+            )
+            store(db.podcasts().get(id)!!, feed, response.header("ETag"), response.header("Last-Modified"))
+            id
+        }
+    }
+
+    private suspend fun addAudioUrl(url: String): Long {
+        val podcast = localCollection(LocalFiles.MY_FILES, "My files")
+        val name = Uri.decode(url.substringBefore('?').substringAfterLast('/')).substringBeforeLast('.')
+        db.episodes().insert(
+            listOf(Episode(podcastId = podcast, guid = url, title = name.ifBlank { url }, audioUrl = url, publishedAt = System.currentTimeMillis())),
+        )
+        return podcast
+    }
+
+    suspend fun localCollection(key: String, title: String): Long {
+        db.podcasts().byUrl(key)?.let {
+            if (!it.subscribed) db.podcasts().setSubscribed(it.id, true)
+            return it.id
+        }
+        return db.podcasts().insert(Podcast(feedUrl = key, title = title, subscribed = true))
+    }
+
+    /** Fetches one feed. Returns the ids of episodes that were not known before. */
+    suspend fun refresh(podcast: Podcast): List<Long> = withContext(Dispatchers.IO) {
+        if (podcast.isLocal) return@withContext LocalFiles.rescan(context, this@Repository, podcast)
+        val request = Request.Builder().url(podcast.feedUrl).apply {
+            podcast.etag?.let { header("If-None-Match", it) }
+            podcast.lastModified?.let { header("If-Modified-Since", it) }
+        }.build()
+        http.newCall(request).execute().use { response ->
+            if (response.code == 304) {
+                db.podcasts().touch(podcast.id, System.currentTimeMillis())
+                return@withContext emptyList()
+            }
+            if (!response.isSuccessful) throw IOException("The server answered with an error (${response.code})")
+            val feed = response.body.byteStream().use(FeedParser::parse)
+            store(podcast, feed, response.header("ETag"), response.header("Last-Modified"))
+        }
+    }
+
+    private suspend fun store(podcast: Podcast, feed: ParsedFeed, etag: String?, lastModified: String?): List<Long> {
+        val fresh = db.withTransaction {
+            // Read again: the listener may have subscribed or changed a switch while the feed was loading.
+            val current = db.podcasts().get(podcast.id) ?: return@withTransaction emptyList()
+            db.podcasts().update(
+                current.copy(
+                    title = feed.title, author = feed.author, description = feed.description,
+                    artworkUrl = feed.artworkUrl ?: current.artworkUrl, refreshedAt = System.currentTimeMillis(),
+                    etag = etag, lastModified = lastModified,
+                ),
+            )
+            val known = db.episodes().guids(podcast.id).associate { it.guid to it.id }
+            val (old, new) = feed.episodes.distinctBy { it.guid }.partition { it.guid in known }
+            for (e in old) {
+                db.episodes().updateFromFeed(
+                    known.getValue(e.guid), e.title, e.description, e.audioUrl, e.artworkUrl, e.publishedAt,
+                    e.durationMs, e.sizeBytes,
+                )
+            }
+            db.episodes().insert(new.map { it.toEpisode(podcast.id) }).filter { it > 0 }
+        }
+        extendQueue(podcast.id, fresh)
+        return fresh
+    }
+
+    private fun ParsedEpisode.toEpisode(podcastId: Long) = Episode(
+        podcastId = podcastId, guid = guid, title = title, description = description, audioUrl = audioUrl,
+        artworkUrl = artworkUrl, publishedAt = publishedAt, durationMs = durationMs, sizeBytes = sizeBytes,
+    )
+
+    /** Refreshes every subscription. Returns how many feeds failed. */
+    suspend fun refreshAll(): Int = coroutineScope {
+        val gate = Semaphore(6)
+        db.podcasts().subscribed().map { podcast ->
+            async {
+                gate.withPermit {
+                    runCatching {
+                        val fresh = refresh(podcast)
+                        // A first fetch returns the whole back catalogue, which nobody wants downloaded.
+                        if (podcast.autoDownload && podcast.refreshedAt > 0) {
+                            fresh.take(5).forEach { Downloads.enqueue(context, this@Repository, it, settings.wifiOnlyDownloads.value) }
+                        }
+                    }.isFailure
+                }
+            }
+        }.awaitAll().count { it }.also {
+            db.podcasts().deletePreviews(System.currentTimeMillis() - PREVIEW_KEEP_MS)
+        }
+    }
+
+    suspend fun unsubscribe(podcast: Podcast) {
+        if (podcast.isLocal) {
+            LocalFiles.release(context, db.episodes().withFiles(podcast.id), podcast)
+            db.podcasts().delete(podcast.id)
+        } else {
+            db.podcasts().setSubscribed(podcast.id, false)
+        }
+    }
+
+    suspend fun importOpml(uri: Uri): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val feeds = context.contentResolver.openInputStream(uri)?.use(Opml::parse).orEmpty()
+        val gate = Semaphore(6)
+        val ok = coroutineScope {
+            feeds.map { (url, title) ->
+                async {
+                    gate.withPermit {
+                        val address = normalise(url)
+                        runCatching { open(address, subscribe = true) }.isSuccess ||
+                            // Keep a feed that is only unreachable right now, but not something that isn't a feed.
+                            runCatching {
+                                if (db.podcasts().byUrl(address) == null) {
+                                    db.podcasts().insert(Podcast(feedUrl = address, title = title, subscribed = true))
+                                }
+                            }.let { false }
+                    }
+                }
+            }.awaitAll().count { it }
+        }
+        ok to feeds.size
+    }
+
+    suspend fun exportOpml(uri: Uri) = withContext(Dispatchers.IO) {
+        val feeds = db.podcasts().subscribed().filter { !it.isLocal }.map { it.feedUrl to it.title }
+        context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(Opml.write(feeds).toByteArray()) }
+            ?: throw IOException("Couldn't write the file")
+    }
+
+    // ---- Playing list ----
+
+    /** Makes the list on screen the playing list. */
+    suspend fun setQueue(shown: List<EpisodeRow>, startId: Long, source: String) = queueLock.withLock {
+        val old = db.queue().items()
+        db.queue().replace(Queue.fromList(shown, startId, old, settings.currentEpisode.value, settings.direction.value))
+        settings.queueSource.value = source
+    }
+
+    suspend fun playNext(episodeId: Long) = editQueue { items, current ->
+        Queue.insertNext(items, current, listOf(QueueItem(episodeId, 0, added = true)), settings.direction.value)
+    }
+
+    suspend fun playLast(episodeId: Long) = editQueue { items, current ->
+        Queue.insertLast(items, current, QueueItem(episodeId, 0, added = true), settings.direction.value)
+    }
+
+    suspend fun removeFromQueue(episodeId: Long) = editQueue { items, _ -> items.filter { it.episodeId != episodeId } }
+
+    suspend fun reorderQueue(ids: List<Long>) = editQueue { items, _ ->
+        val rank = ids.withIndex().associate { it.value to it.index }
+        items.sortedBy { rank[it.episodeId] ?: Int.MAX_VALUE }
+    }
+
+    /** New episodes of the show that is playing join its list, so that going up reaches them. */
+    private suspend fun extendQueue(podcastId: Long, fresh: List<Long>) {
+        if (fresh.isEmpty()) return
+        val newestFirst = when (settings.queueSource.value) {
+            "show:$podcastId:desc" -> true
+            "show:$podcastId:asc" -> false
+            else -> return
+        }
+        editQueue { items, _ ->
+            if (items.size >= Queue.WINDOW) return@editQueue items
+            val known = items.mapTo(HashSet()) { it.episodeId }
+            val add = fresh.filter { it !in known }.map { QueueItem(it, 0) }
+            if (newestFirst) add + items else items + add.reversed()
+        }
+    }
+
+    private suspend fun editQueue(edit: (List<QueueItem>, Long) -> List<QueueItem>) = queueLock.withLock {
+        db.queue().replace(edit(db.queue().items(), settings.currentEpisode.value))
+    }
+
+    // ---- Episodes ----
+
+    suspend fun setPlayed(id: Long, played: Boolean) {
+        db.episodes().setPlayed(listOf(id), played)
+        if (played && settings.deletePlayedDownloads.value) Downloads.delete(context, this, id)
+    }
+
+    /** Forgets downloads whose file is gone, for example after moving to a new phone. */
+    suspend fun checkDownloads() = withContext(Dispatchers.IO) {
+        db.episodes().downloaded().filter { it.filePath == null || !File(it.filePath).exists() }
+            .forEach { db.episodes().clearDownload(it.id) }
+    }
+
+    companion object {
+        private const val PREVIEW_KEEP_MS = 7 * 24 * 3600_000L
+
+        fun normalise(address: String): String {
+            var url = address.trim()
+            for (scheme in listOf("feed:", "pcast:", "podcast:", "itpc:")) {
+                if (url.startsWith(scheme, true)) url = url.substring(scheme.length).removePrefix("//")
+            }
+            if (!url.contains("://")) url = "https://$url"
+            return url.toHttpUrlOrNull()?.toString() ?: throw NotAFeedException()
+        }
+
+        /** True when search text is really an address. */
+        fun looksLikeAddress(text: String): Boolean {
+            val t = text.trim()
+            return t.isNotEmpty() && ' ' !in t && (t.contains("://") || Regex("^[\\w-]+(\\.[\\w-]+)+(/.*)?$").matches(t))
+        }
+    }
+}

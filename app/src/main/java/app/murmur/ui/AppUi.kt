@@ -1,0 +1,177 @@
+package app.murmur.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Inbox
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+
+private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
+    SHOWS("shows", "Shows", Icons.Rounded.GridView),
+    NEW("new", "New", Icons.Rounded.Inbox),
+    DOWNLOADS("downloads", "Downloads", Icons.Rounded.DownloadDone),
+    SEARCH("search", "Search", Icons.Rounded.Search),
+}
+
+@Composable
+fun AppUi(model: AppModel) {
+    val nav = rememberNavController()
+    val snackbar = remember { SnackbarHostState() }
+    val now by model.nowPlaying.collectAsStateWithLifecycle()
+    val playerOpen by model.playerOpen.collectAsStateWithLifecycle()
+    val busy by model.busy.collectAsStateWithLifecycle()
+    var notesFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    val route = nav.currentBackStackEntryAsState().value?.destination?.route
+
+    LaunchedEffect(Unit) { model.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(Unit) {
+        model.showsToOpen.collect {
+            model.playerOpen.value = false
+            nav.navigate("show/$it") { launchSingleTop = true }
+        }
+    }
+    fun go(tab: Tab) = nav.navigate(tab.route) {
+        popUpTo(Tab.SHOWS.route) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            snackbarHost = { if (!playerOpen) SnackbarHost(snackbar) },
+            bottomBar = {
+                Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer)) {
+                    now?.let { MiniPlayer(it, model) }
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                        for (tab in Tab.entries) NavigationBarItem(
+                            selected = route == tab.route, onClick = { go(tab) }, icon = { Icon(tab.icon, null) },
+                            label = { Text(tab.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                            ),
+                        )
+                    }
+                }
+            },
+        ) { padding ->
+            NavHost(
+                nav, Tab.SHOWS.route, Modifier.padding(padding).consumeWindowInsets(padding),
+                enterTransition = { fadeIn() }, exitTransition = { fadeOut() },
+            ) {
+                val openShow: (Long) -> Unit = { nav.navigate("show/$it") }
+                composable(Tab.SHOWS.route) {
+                    ShowsScreen(model, openShow, { go(Tab.SEARCH) }, { nav.navigate("settings") })
+                }
+                composable(Tab.NEW.route) { NewScreen(model) { notesFor = it } }
+                composable(Tab.DOWNLOADS.route) { DownloadsScreen(model) { notesFor = it } }
+                composable(Tab.SEARCH.route) { SearchScreen(model) }
+                composable("show/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
+                    ShowScreen(model, it.arguments!!.getLong("id"), { nav.popBackStack() }) { id -> notesFor = id }
+                }
+                composable("settings") { SettingsScreen(model) { nav.popBackStack() } }
+            }
+        }
+
+        AnimatedVisibility(playerOpen && now != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
+            BackHandler { model.playerOpen.value = false }
+            // Keeps the last episode on screen while sliding away.
+            now?.let { PlayerScreen(it, model, snackbar, onNotes = { notesFor = it.episode.id }) { model.playerOpen.value = false } }
+        }
+
+        busy?.let { label ->
+            Surface(
+                Modifier.align(Alignment.Center), shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest, shadowElevation = 8.dp,
+            ) {
+                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 3.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Text(label, Modifier.weight(1f, fill = false), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+    notesFor?.let { id ->
+        EpisodeSheet(model, id, onShow = {
+            notesFor = null
+            model.playerOpen.value = false
+            nav.navigate("show/$it") { launchSingleTop = true }
+        }) { notesFor = null }
+    }
+}
+
+@Composable
+private fun MiniPlayer(now: NowPlaying, model: AppModel) {
+    val back by model.settings.skipBackSec.flow.collectAsStateWithLifecycle()
+    Column(Modifier.clickable(onClickLabel = "Open player") { model.playerOpen.value = true }) {
+        Box(Modifier.fillMaxWidth()) {
+            ProgressLine(if (now.durationMs > 0) now.positionMs.toFloat() / now.durationMs else 0f, Modifier.fillMaxWidth())
+        }
+        Row(Modifier.padding(start = 14.dp, end = 12.dp, top = 9.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Artwork(now.episode.artworkUrl, now.episode.podcastTitle, Modifier.size(46.dp), 9.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(now.episode.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    now.error ?: if (now.durationMs > 0) "${length(now.durationMs - now.positionMs)} left" else now.episode.podcastTitle,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            SkipButton(back, false, model.player::skipBack, { model.playerOpen.value = true }, Modifier.size(48.dp).clip(CircleShape))
+            Spacer(Modifier.width(6.dp))
+            PlayButton(now.playing, now.buffering, 46.dp, model.player::toggle)
+        }
+    }
+}

@@ -1,0 +1,59 @@
+package app.murmur.data
+
+/** Pure list logic for the playing list, kept apart from storage so that it is easy to test. */
+object Queue {
+    /** A show can have thousands of episodes. This is how many are kept either side of the current one. */
+    const val WINDOW = 150
+
+    /**
+     * Builds the playing list from the list on screen. Played episodes are left out unless the listener picks a played
+     * one, which means they are listening again. Episodes added by hand to the old list stay next in line.
+     */
+    fun fromList(
+        shown: List<EpisodeRow>, startId: Long, old: List<QueueItem>, oldCurrent: Long, direction: Direction,
+    ): List<QueueItem> {
+        val relisten = shown.firstOrNull { it.id == startId }?.played == true
+        val eligible = shown.filter { it.id == startId || relisten || !it.played }
+        val start = eligible.indexOfFirst { it.id == startId }
+        val window = eligible.subList((start - WINDOW).coerceAtLeast(0), (start + WINDOW + 1).coerceAtMost(eligible.size))
+        val waiting = ahead(old, oldCurrent, direction).filter { it.added && it.episodeId != startId }
+        val waitingIds = waiting.mapTo(HashSet()) { it.episodeId }
+        val base = window.filter { it.id !in waitingIds }.map { QueueItem(it.id, 0) }
+        return insertNext(base, startId, waiting, direction)
+    }
+
+    /** Items still to come, in list order. */
+    fun ahead(items: List<QueueItem>, currentId: Long, direction: Direction): List<QueueItem> {
+        val at = items.indexOfFirst { it.episodeId == currentId }
+        if (at < 0) return items
+        return if (direction == Direction.DOWN) items.drop(at + 1) else items.take(at)
+    }
+
+    /** Places [new] so that it plays right after the current episode in the direction of travel. */
+    fun insertNext(
+        items: List<QueueItem>, currentId: Long, new: List<QueueItem>, direction: Direction,
+    ): List<QueueItem> {
+        val ids = new.mapTo(HashSet()) { it.episodeId }
+        val rest = items.filter { it.episodeId !in ids || it.episodeId == currentId }
+        val fresh = new.filter { it.episodeId != currentId }
+        val at = rest.indexOfFirst { it.episodeId == currentId }
+        val insertAt = when {
+            at < 0 -> if (direction == Direction.DOWN) 0 else rest.size
+            direction == Direction.DOWN -> at + 1
+            else -> at
+        }
+        return rest.take(insertAt) + fresh + rest.drop(insertAt)
+    }
+
+    /** Places [new] at the end of the direction of travel. */
+    fun insertLast(items: List<QueueItem>, currentId: Long, new: QueueItem, direction: Direction): List<QueueItem> {
+        if (new.episodeId == currentId) return items
+        val rest = items.filter { it.episodeId != new.episodeId }
+        return if (direction == Direction.DOWN) rest + new else listOf(new) + rest
+    }
+
+    fun nextIndex(size: Int, current: Int, direction: Direction): Int? {
+        val next = if (direction == Direction.DOWN) current + 1 else current - 1
+        return next.takeIf { current in 0 until size && it in 0 until size }
+    }
+}
