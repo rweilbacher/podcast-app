@@ -22,8 +22,8 @@ android {
         applicationId = "app.murmur"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.3.1"
     }
 
     signingConfigs {
@@ -76,5 +76,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.test.core)
+    testImplementation(libs.media3.test)
     testImplementation(libs.mockwebserver)
 }

@@ -19,6 +19,7 @@ existing app when it is signed with the same key. The folder is not in git. With
   loads the stored list, episode and position. This has no time limit while Murmur is the last app that played audio.
 - **Play direction.** Going up the list uses a reversed ExoPlayer shuffle order (`ReverseOrder.kt`), so preloading and
   next and previous keep working. `data/Queue.kt` has the list rules.
+- `playback/Streams.kt` makes streams seekable when a host doesn't state the length. `StreamTest.kt` plays from such hosts.
 - `net/Directory.kt` searches Apple, Podcast Index, fyyd and gpodder.net and folds duplicates by feed address.
 - **Moving from Podcast Addict.** `data/PodcastAddict.kt` reads its backup file and marks episodes played by id, audio
   address, or title and date. Nothing played in Murmur is undone.
