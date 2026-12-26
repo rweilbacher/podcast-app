@@ -25,7 +25,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
@@ -134,7 +134,7 @@ fun ShowsScreen(model: AppModel, onShow: (Long) -> Unit, onSearch: () -> Unit, o
 
 @Composable
 private fun ShowTile(show: PodcastWithCount, onClick: () -> Unit) {
-    Column(Modifier.clip(MaterialTheme.shapes.medium).clickable(onClick = onClick)) {
+    Column(Modifier.clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)).clickable(onClick = onClick)) {
         Artwork(show.podcast.artworkUrl, show.podcast.title, Modifier.fillMaxWidth().aspectRatio(1f), 14.dp)
         Spacer(Modifier.height(7.dp))
         Text(show.podcast.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)

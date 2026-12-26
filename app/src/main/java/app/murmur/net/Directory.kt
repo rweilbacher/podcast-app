@@ -101,22 +101,34 @@ class Directory(private val http: OkHttpClient) {
     private fun country() = Locale.getDefault().country.lowercase(Locale.ROOT).ifBlank { "us" }.takeIf { it.length == 2 } ?: "us"
 
     companion object {
-        /** Interleaves the directories by rank and folds the same feed into one result. */
+        /** Interleaves the directories by rank and folds the same show into one result. */
         fun merge(lists: List<List<SearchResult>>): List<SearchResult> {
             val merged = LinkedHashMap<String, SearchResult>()
+            // Shows move hosts, and directories then list the same show under old and new addresses.
+            val keyByName = HashMap<String, String>()
             for (rank in 0 until (lists.maxOfOrNull { it.size } ?: 0)) {
                 for (list in lists) {
                     val result = list.getOrNull(rank) ?: continue
                     if (result.title.isBlank() || result.feedUrl == null) continue
-                    val key = feedKey(result.feedUrl)
+                    val feed = feedKey(result.feedUrl)
+                    val name = nameKey(result)
+                    val key = if (feed in merged) feed else name?.let(keyByName::get) ?: feed
                     val seen = merged[key]
                     merged[key] = seen?.copy(
                         sources = seen.sources + result.sources, artworkUrl = seen.artworkUrl ?: result.artworkUrl,
                         author = seen.author.ifBlank { result.author },
                     ) ?: result
+                    if (name != null) keyByName.putIfAbsent(name, key)
                 }
             }
             return merged.values.toList()
+        }
+
+        /** Title and author together, or null without an author, because titles alone are often shared. */
+        private fun nameKey(result: SearchResult): String? {
+            fun bare(s: String) = s.substringBefore(" (").lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+            val author = bare(result.author).ifEmpty { return null }
+            return bare(result.title) + "/" + author
         }
 
         fun feedKey(url: String) = url.trim().lowercase(Locale.ROOT).substringAfter("://").removePrefix("www.").trimEnd('/')

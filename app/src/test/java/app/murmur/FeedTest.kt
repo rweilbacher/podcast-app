@@ -68,6 +68,18 @@ class FeedTest {
         assertEquals(setOf(Source.APPLE, Source.FYYD), merged[0].sources)
     }
 
+    @Test fun `a show listed under an old address appears once`() {
+        fun r(author: String, url: String, source: Source) = SearchResult("Radiolab", author, url, null, setOf(source))
+        val merged = Directory.merge(
+            listOf(
+                listOf(r("WNYC Studios", "https://new.com/a", Source.APPLE)),
+                listOf(r("WNYC Studios (mail@wnyc.org)", "http://old.org/a", Source.GPODDER)),
+                listOf(r("Someone else", "http://other.org/a", Source.FYYD), r("", "http://nobody.org/a", Source.FYYD)),
+            ),
+        )
+        assertEquals(listOf("https://new.com/a", "http://other.org/a", "http://nobody.org/a"), merged.map { it.feedUrl })
+    }
+
     @Test fun `recognises addresses`() {
         assertTrue(Repository.looksLikeAddress("feeds.example.com/show"))
         assertTrue(Repository.looksLikeAddress("https://x.com/a"))

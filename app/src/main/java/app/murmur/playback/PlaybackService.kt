@@ -5,7 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.annotation.OptIn
+import androidx.core.content.IntentCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -103,6 +105,7 @@ class PlaybackService : MediaLibraryService() {
 
         CoroutineScope(Dispatchers.IO).launch { for (write in writes) runCatching { write() } }
         scope.launch { repo.db.queue().observe().collect(::follow) }
+        scope.launch { resume(play = false) }
         scope.launch { settings.speed.flow.collect { exo.setPlaybackSpeed(it) } }
         scope.launch { settings.skipSilence.flow.collect { exo.skipSilenceEnabled = it } }
         scope.launch {
@@ -214,6 +217,22 @@ class PlaybackService : MediaLibraryService() {
         return MediaSession.MediaItemsWithStartPosition(list.map { it.toItem() }, index, list[index].startMs())
     }
 
+    /**
+     * Fills an empty player with the last episode. This happens as soon as the service starts, so that the player is
+     * never empty when a button is pressed, also after Android has restarted the service by itself.
+     */
+    private suspend fun resume(play: Boolean) {
+        if (exo.mediaItemCount == 0) {
+            val start = restore(settings.currentEpisode.value, resuming = true) ?: return
+            // Something else may have loaded an episode meanwhile.
+            if (exo.mediaItemCount == 0) exo.setMediaItems(start.mediaItems, start.startIndex, start.startPositionMs)
+        }
+        if (play) {
+            exo.prepare()
+            exo.play()
+        }
+    }
+
     private suspend fun load(episodeId: Long) {
         savePosition()
         val start = restore(episodeId, resuming = false) ?: return
@@ -248,6 +267,8 @@ class PlaybackService : MediaLibraryService() {
     private fun savePosition() {
         val id = exo.currentMediaItem?.episodeId() ?: return
         if (exo.playbackState == Player.STATE_ENDED) return
+        // Loaded, but not listened to.
+        if (exo.currentPosition == rows[id]?.positionMs) return
         savePosition(id, exo.currentPosition)
     }
 
@@ -269,11 +290,15 @@ class PlaybackService : MediaLibraryService() {
             val id = mediaItem?.episodeId() ?: return
             settings.currentEpisode.value = id
             val row = rows[id]
-            if (row?.played == true) writes.trySend { repo.db.episodes().clearPlayed(id) }
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
                 val start = row?.startMs() ?: 0
                 if (start > 0) exo.seekTo(start)
             }
+        }
+
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val id = exo.currentMediaItem?.episodeId() ?: return
+            if (isPlaying && rows[id]?.played == true) writes.trySend { repo.db.episodes().clearPlayed(id) }
         }
 
         override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
@@ -357,6 +382,19 @@ class PlaybackService : MediaLibraryService() {
                 load(args.getLong(EPISODE))
                 SessionResult(SessionResult.RESULT_SUCCESS)
             }
+        }
+
+        /** Media3 ignores a play/pause press while the player is empty, so that moment is handled here. */
+        override fun onMediaButtonEvent(
+            session: MediaSession, controllerInfo: MediaSession.ControllerInfo, intent: Intent,
+        ): Boolean {
+            val key = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return false
+            val plays = key.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || key.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+                key.keyCode == KeyEvent.KEYCODE_HEADSETHOOK
+            if (!plays || key.action != KeyEvent.ACTION_DOWN) return false
+            if (exo.mediaItemCount > 0 || settings.currentEpisode.value == 0L) return false
+            scope.launch { resume(play = true) }
+            return true
         }
 
         /** The heart of "press play and it carries on", also after Android has stopped the app or the phone restarted. */
