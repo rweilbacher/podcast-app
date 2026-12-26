@@ -64,7 +64,7 @@ fun SkipLengths(model: AppModel) {
 fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
     val settings = model.settings
     val context = LocalContext.current
-    val opml = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::importOpml) }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(model::importFile) }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/x-opml")) { it?.let(model::exportOpml) }
     var unrestricted by remember { mutableStateOf(true) }
     LifecycleResumeEffect(Unit) {
@@ -102,7 +102,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
         Toggle("Delete after playing", "Removes the download once you finish an episode", settings.deletePlayedDownloads)
 
         Section("Subscriptions")
-        Action("Import", "From an OPML file, such as an export from Podcast Addict") { opml.launch(arrayOf("*/*")) }
+        Action("Import", "From an OPML file or a Podcast Addict backup, which also brings over what you've played") { import.launch(arrayOf("*/*")) }
         Action("Export", "Saves your shows as an OPML file") { export.launch("murmur-subscriptions.opml") }
     }
 }

@@ -10,11 +10,14 @@ import java.util.TimeZone
 data class ParsedFeed(
     val title: String, val author: String, val description: String, val artworkUrl: String?,
     val episodes: List<ParsedEpisode>,
+    /** False when neither the feed nor the titles number the episodes. */
+    val numbered: Boolean = false,
 )
 
 data class ParsedEpisode(
     val guid: String, val title: String, val description: String, val audioUrl: String, val artworkUrl: String?,
     val publishedAt: Long, val durationMs: Long, val sizeBytes: Long,
+    val number: Int? = null, val season: Int? = null,
 )
 
 class NotAFeedException : Exception("This address isn't a podcast feed")
@@ -57,7 +60,8 @@ object FeedParser {
             }
         }
         if (title.isBlank() && episodes.isEmpty()) throw NotAFeedException()
-        return ParsedFeed(title.ifBlank { "Untitled podcast" }, author, description, artwork, episodes)
+        val numbered = EpisodeNumbers.assign(episodes)
+        return ParsedFeed(title.ifBlank { "Untitled podcast" }, author, description, artwork, numbered ?: episodes, numbered != null)
     }
 
     private fun item(p: XmlPullParser): ParsedEpisode? {
@@ -69,6 +73,8 @@ object FeedParser {
         var published = 0L
         var duration = 0L
         var size = 0L
+        var number: Int? = null
+        var season: Int? = null
         children(p) { name ->
             when (name) {
                 "guid" -> guid = text(p)
@@ -78,6 +84,8 @@ object FeedParser {
                     text(p).let { if (it.length > notes.length) notes = it }
                 "pubdate" -> published = parseDate(text(p))
                 "itunes:duration" -> duration = parseDuration(text(p))
+                "itunes:episode" -> number = text(p).toIntOrNull()?.takeIf { it > 0 }
+                "itunes:season" -> season = text(p).toIntOrNull()?.takeIf { it > 0 }
                 "itunes:image" -> {
                     artwork = p.getAttributeValue(null, "href")?.trim()?.ifBlank { null }
                     skip(p)
@@ -98,6 +106,7 @@ object FeedParser {
         val url = audio ?: return null
         return ParsedEpisode(
             guid.ifBlank { url }, title.ifBlank { "Untitled episode" }, notes, url, artwork, published, duration, size,
+            number, season,
         )
     }
 
@@ -150,6 +159,31 @@ object FeedParser {
             runCatching { format.parse(clean) }.getOrNull()?.let { return it.time }
         }
         return 0
+    }
+}
+
+object EpisodeNumbers {
+    /** `#12`, `Ep. 12`, `Episode 12` anywhere, or `12:`, `12.`, `12 -` at the start. */
+    private val inTitle = Regex(
+        "(?:#|\\b(?:ep|eps|episode|folge|no|nr)\\b\\.?\\s*#?\\s*)(\\d{1,5})\\b|^\\s*(\\d{1,5})(?:[:.|)]\\s|\\s+[-|\u2013\u2014]\\s)",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun fromTitle(title: String): Int? =
+        inTitle.find(title)?.groupValues?.drop(1)?.firstOrNull { it.isNotEmpty() }?.toInt()?.takeIf { it > 0 }
+
+    /** Settles the numbers of one feed. Returns null when it has none, and its episodes can only be counted. */
+    fun assign(episodes: List<ParsedEpisode>): List<ParsedEpisode>? {
+        if (episodes.any { it.number != null }) {
+            val seasons = episodes.mapNotNullTo(HashSet()) { it.season }.size > 1
+            return episodes.map { it.copy(number = it.number ?: fromTitle(it.title), season = it.season.takeIf { seasons }) }
+        }
+        // A number in a few titles is more likely part of a name, and one that keeps coming back part of a date.
+        val titled = episodes.map { it.copy(number = fromTitle(it.title), season = null) }
+        return titled.takeIf { list ->
+            val numbers = list.mapNotNull { it.number }
+            numbers.isNotEmpty() && numbers.size * 2 >= list.size && numbers.distinct().size * 10 >= numbers.size * 9
+        }
     }
 }
 

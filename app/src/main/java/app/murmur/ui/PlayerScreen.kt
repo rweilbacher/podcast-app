@@ -156,7 +156,7 @@ fun PlayerScreen(now: NowPlaying, model: AppModel, snackbar: SnackbarHostState, 
                 textAlign = TextAlign.Center,
             )
             Text(
-                now.error ?: now.episode.podcastTitle, Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium,
+                now.error ?: listOfNotNull(now.episode.podcastTitle, now.episode.numberLabel()).joinToString("  ·  "), Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium,
                 color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             )

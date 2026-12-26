@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -36,6 +37,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
@@ -48,13 +51,17 @@ import app.murmur.net.SearchResult
 import app.murmur.net.Source
 
 @Composable
-fun SearchScreen(model: AppModel) {
+fun SearchScreen(model: AppModel, onBack: () -> Unit) {
     val state by model.search.collectAsStateWithLifecycle()
     val chart by model.chart.collectAsStateWithLifecycle()
     val urls by model.subscribedUrls.collectAsStateWithLifecycle()
     val subscribed = remember(urls) { urls.mapTo(HashSet(), Directory::feedKey) }
     val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(Unit) { model.loadChart() }
+    val field = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        model.loadChart()
+        if (state.query.isEmpty()) field.requestFocus()
+    }
 
     fun submit() {
         keyboard?.hide()
@@ -62,10 +69,11 @@ fun SearchScreen(model: AppModel) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Search")
+        IconButton(onBack, Modifier.padding(start = 8.dp, top = 4.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+        ScreenTitle("Find a show")
         TextField(
             state.query, { model.search.value = state.copy(query = it, outcome = if (it.isBlank()) null else state.outcome) },
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp), singleLine = true, shape = CircleShape,
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp).focusRequester(field), singleLine = true, shape = CircleShape,
             placeholder = { Text("Show name or feed address", maxLines = 1) },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             trailingIcon = {

@@ -20,4 +20,9 @@ existing app when it is signed with the same key. The folder is not in git. With
 - **Play direction.** Going up the list uses a reversed ExoPlayer shuffle order (`ReverseOrder.kt`), so preloading and
   next and previous keep working. `data/Queue.kt` has the list rules.
 - `net/Directory.kt` searches Apple, Podcast Index, fyyd and gpodder.net and folds duplicates by feed address.
+- **Moving from Podcast Addict.** `data/PodcastAddict.kt` reads its backup file and marks episodes played by id, audio
+  address, or title and date. Nothing played in Murmur is undone.
+- **Episode numbers** come from the feed, else from the titles. A show with neither is counted from its oldest episode.
+- `Episode.isNew` marks what came out after subscribing. Database changes need a migration in `MurmurDb` and a test in
+  `UpgradeTest.kt`.
 - `download/Downloads.kt` downloads with WorkManager. `data/LocalFiles.kt` adds files and folders from the phone.

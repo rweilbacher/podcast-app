@@ -42,12 +42,18 @@ fun size(bytes: Long): String = when {
 fun plain(html: String): String =
     HtmlCompat.fromHtml(html, HtmlCompat.FROM_HTML_MODE_COMPACT).toString().replace("\uFFFC", "").trim()
 
-/** The line under an episode title. */
-fun EpisodeRow.detail(positionMs: Long = this.positionMs): String = listOf(
+fun count(n: Int, thing: String) = "$n $thing${if (n == 1) "" else "s"}"
+
+/** `#12`, or `S2 E12` in shows with seasons. */
+fun EpisodeRow.numberLabel(): String? = number?.let { if (season != null) "S$season E$it" else "#$it" }
+
+/** The line under an episode title. Places with a check mark leave out the word with [sayPlayed]. */
+fun EpisodeRow.detail(positionMs: Long = this.positionMs, sayPlayed: Boolean = true): String = listOf(
+    numberLabel().orEmpty(),
     if (local) "" else date(publishedAt),
     when {
-        played -> "Played"
-        positionMs > 0 && durationMs > 0 -> "${length((durationMs - positionMs).coerceAtLeast(0))} left"
+        played && sayPlayed -> "Played"
+        !played && positionMs > 0 && durationMs > 0 -> "${length((durationMs - positionMs).coerceAtLeast(0))} left"
         durationMs > 0 -> length(durationMs)
         else -> ""
     },

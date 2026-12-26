@@ -25,6 +25,11 @@ import okhttp3.Request
 import java.io.File
 import java.io.IOException
 
+/** [answered] of [shows] feeds could be read. The rest only counts for a file with listening history. */
+data class ImportResult(
+    val answered: Int, val shows: Int, val played: Int = 0, val started: Int = 0, val listened: Boolean = false,
+)
+
 class Repository(
     private val context: Context,
     val db: MurmurDb,
@@ -45,9 +50,9 @@ class Repository(
         Directory.appleId(url)?.let { return@withContext open(directory.feedForAppleId(it), subscribe) }
         val known = db.podcasts().byUrl(url)
         if (known != null) {
-            if (subscribe) db.podcasts().setSubscribed(known.id, true)
             // A stale preview is still worth showing when the refresh fails.
             if (!known.isLocal) runCatching { refresh(known) }
+            if (subscribe) subscribe(known.id)
             return@withContext known.id
         }
         val request = Request.Builder().url(url).build()
@@ -115,10 +120,24 @@ class Repository(
             for (e in old) {
                 db.episodes().updateFromFeed(
                     known.getValue(e.guid), e.title, e.description, e.audioUrl, e.artworkUrl, e.publishedAt,
-                    e.durationMs, e.sizeBytes,
+                    e.durationMs, e.sizeBytes, e.number, e.season, counted = !feed.numbered,
                 )
             }
-            db.episodes().insert(new.map { it.toEpisode(podcast.id) }).filter { it > 0 }
+            // The back catalogue isn't new, and neither are old episodes that a feed lists again under another id.
+            val newSince = current.refreshedAt - NEW_GRACE_MS
+            val ids = db.episodes().insert(
+                new.map {
+                    it.toEpisode(podcast.id).copy(
+                        isNew = current.subscribed && current.refreshedAt > 0 && (it.publishedAt == 0L || it.publishedAt > newSince),
+                    )
+                },
+            ).filter { it > 0 }
+            if (!feed.numbered) {
+                db.episodes().numbers(podcast.id).forEachIndexed { index, row ->
+                    if (row.number != index + 1) db.episodes().setNumber(row.id, index + 1)
+                }
+            }
+            ids
         }
         extendQueue(podcast.id, fresh)
         return fresh
@@ -127,6 +146,7 @@ class Repository(
     private fun ParsedEpisode.toEpisode(podcastId: Long) = Episode(
         podcastId = podcastId, guid = guid, title = title, description = description, audioUrl = audioUrl,
         artworkUrl = artworkUrl, publishedAt = publishedAt, durationMs = durationMs, sizeBytes = sizeBytes,
+        number = number, season = season,
     )
 
     /** Refreshes every subscription. Returns how many feeds failed. */
@@ -149,6 +169,14 @@ class Repository(
         }
     }
 
+    /** Only what comes out from now on counts as new. */
+    suspend fun subscribe(id: Long) = db.withTransaction {
+        if (db.podcasts().get(id)?.subscribed == false) {
+            db.episodes().clearNew(id)
+            db.podcasts().setSubscribed(id, true)
+        }
+    }
+
     suspend fun unsubscribe(podcast: Podcast) {
         if (podcast.isLocal) {
             LocalFiles.release(context, db.episodes().withFiles(podcast.id), podcast)
@@ -158,14 +186,48 @@ class Repository(
         }
     }
 
-    suspend fun importOpml(uri: Uri): Pair<Int, Int> = withContext(Dispatchers.IO) {
-        val feeds = context.contentResolver.openInputStream(uri)?.use(Opml::parse).orEmpty()
+    /** Takes an OPML file or a Podcast Addict backup. */
+    suspend fun import(uri: Uri): ImportResult = withContext(Dispatchers.IO) {
+        fun input() = context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't read the file")
+        if (!input().use(PodcastAddict::isBackup)) {
+            val feeds = input().use(Opml::parse)
+            return@withContext ImportResult(subscribeAll(feeds), feeds.size)
+        }
+        val shows = input().use { PodcastAddict.read(it, context.cacheDir) }
+        // The same feed may already be here under a slightly different address.
+        val known = db.podcasts().all().associate { Directory.feedKey(it.feedUrl) to it.feedUrl }
+        val feeds = shows.map { (known[Directory.feedKey(it.feedUrl)] ?: it.feedUrl) to it.title }
+        val ok = subscribeAll(feeds)
+        var played = 0
+        var started = 0
+        for ((show, feed) in shows.zip(feeds)) {
+            val podcast = runCatching { normalise(feed.first) }.getOrNull()?.let { db.podcasts().byUrl(it) } ?: continue
+            db.withTransaction {
+                val mine = db.episodes().forMatching(podcast.id)
+                for ((theirs, episode) in PodcastAddict.match(show.episodes, mine)) {
+                    // What was heard in Murmur stays as it is.
+                    if (episode.id == settings.currentEpisode.value || episode.played) continue
+                    if (theirs.played) {
+                        db.episodes().importPlayed(episode.id, theirs.playedAt)
+                        played++
+                    } else if (episode.positionMs == 0L) {
+                        db.episodes().savePosition(episode.id, theirs.positionMs, theirs.playedAt)
+                        started++
+                    }
+                }
+            }
+        }
+        ImportResult(ok, feeds.size, played, started, listened = true)
+    }
+
+    /** Returns how many of the feeds answered. */
+    private suspend fun subscribeAll(feeds: List<Pair<String, String>>): Int {
         val gate = Semaphore(6)
-        val ok = coroutineScope {
+        return coroutineScope {
             feeds.map { (url, title) ->
                 async {
                     gate.withPermit {
-                        val address = normalise(url)
+                        val address = runCatching { normalise(url) }.getOrNull() ?: return@withPermit false
                         runCatching { open(address, subscribe = true) }.isSuccess ||
                             // Keep a feed that is only unreachable right now, but not something that isn't a feed.
                             runCatching {
@@ -177,7 +239,6 @@ class Repository(
                 }
             }.awaitAll().count { it }
         }
-        ok to feeds.size
     }
 
     suspend fun exportOpml(uri: Uri) = withContext(Dispatchers.IO) {
@@ -244,6 +305,8 @@ class Repository(
     }
 
     companion object {
+        /** Episodes sometimes reach a feed days after their own date. */
+        private const val NEW_GRACE_MS = 7 * 24 * 3600_000L
         private const val PREVIEW_KEEP_MS = 7 * 24 * 3600_000L
 
         fun normalise(address: String): String {

@@ -1,5 +1,6 @@
 package app.murmur.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
@@ -13,6 +14,8 @@ import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(indices = [Index("feedUrl", unique = true)])
@@ -56,6 +59,11 @@ data class Episode(
     val lastPlayedAt: Long = 0,
     val downloadState: DownloadState = DownloadState.NONE,
     val filePath: String? = null,
+    val number: Int? = null,
+    /** Only kept for shows with more than one season. */
+    val season: Int? = null,
+    /** Came out after the listener subscribed, so it belongs on the New screen. */
+    @ColumnInfo(defaultValue = "0") val isNew: Boolean = false,
 )
 
 /** One row of the playing list. [added] marks episodes the listener put there by hand. */
@@ -83,6 +91,8 @@ data class EpisodeRow(
     val podcastTitle: String,
     val artworkUrl: String?,
     val local: Boolean,
+    val number: Int? = null,
+    val season: Int? = null,
 ) {
     val downloaded get() = downloadState == DownloadState.DONE
     val inProgress get() = !played && positionMs > 0
@@ -94,7 +104,8 @@ data class PodcastWithCount(@Embedded val podcast: Podcast, val unplayed: Int, v
 private const val ROW = """
     SELECT e.id, e.podcastId, e.title, e.audioUrl, e.publishedAt, e.durationMs, e.sizeBytes, e.positionMs,
            e.played, e.lastPlayedAt, e.downloadState, e.filePath, p.title AS podcastTitle,
-           COALESCE(e.artworkUrl, p.artworkUrl) AS artworkUrl, p.feedUrl LIKE 'local:%' AS local
+           COALESCE(e.artworkUrl, p.artworkUrl) AS artworkUrl, p.feedUrl LIKE 'local:%' AS local,
+           e.number, e.season
     FROM Episode e JOIN Podcast p ON p.id = e.podcastId
 """
 
@@ -118,6 +129,9 @@ interface PodcastDao {
 
     @Query("SELECT * FROM Podcast WHERE subscribed = 1")
     suspend fun subscribed(): List<Podcast>
+
+    @Query("SELECT * FROM Podcast")
+    suspend fun all(): List<Podcast>
 
     @Query("SELECT feedUrl FROM Podcast WHERE subscribed = 1")
     fun subscribedUrls(): Flow<List<String>>
@@ -154,12 +168,20 @@ interface PodcastDao {
 
 data class GuidRow(val id: Long, val guid: String)
 
+data class NumberRow(val id: Long, val number: Int?)
+
+/** What is needed to recognise an episode that another app knows too. */
+data class MatchRow(
+    val id: Long, val guid: String, val audioUrl: String, val title: String, val publishedAt: Long, val played: Boolean,
+    val positionMs: Long,
+)
+
 @Dao
 interface EpisodeDao {
     @Query("$ROW WHERE e.podcastId = :podcastId ORDER BY e.publishedAt DESC, e.id ASC")
     fun ofPodcast(podcastId: Long): Flow<List<EpisodeRow>>
 
-    @Query("$ROW WHERE p.subscribed = 1 AND p.feedUrl NOT LIKE 'local:%' ORDER BY e.publishedAt DESC LIMIT 300")
+    @Query("$ROW WHERE p.subscribed = 1 AND e.isNew = 1 ORDER BY e.publishedAt DESC LIMIT 300")
     fun latest(): Flow<List<EpisodeRow>>
 
     @Query("$ROW WHERE e.played = 0 AND e.positionMs > 0 ORDER BY e.lastPlayedAt DESC LIMIT 20")
@@ -183,19 +205,33 @@ interface EpisodeDao {
     @Query("SELECT id, guid FROM Episode WHERE podcastId = :podcastId")
     suspend fun guids(podcastId: Long): List<GuidRow>
 
+    @Query("SELECT id, number FROM Episode WHERE podcastId = :podcastId ORDER BY publishedAt ASC, id DESC")
+    suspend fun numbers(podcastId: Long): List<NumberRow>
+
+    @Query("UPDATE Episode SET number = :number, season = NULL WHERE id = :id")
+    suspend fun setNumber(id: Long, number: Int)
+
+    @Query("SELECT id, guid, audioUrl, title, publishedAt, played, positionMs FROM Episode WHERE podcastId = :podcastId")
+    suspend fun forMatching(podcastId: Long): List<MatchRow>
+
+    @Query("UPDATE Episode SET isNew = 0 WHERE podcastId = :podcastId")
+    suspend fun clearNew(podcastId: Long)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(episodes: List<Episode>): List<Long>
 
-    /** Refreshes what the feed owns and keeps listening state. */
+    /** Refreshes what the feed owns and keeps listening state. With [counted] the feed has no numbers of its own. */
     @Query(
         """UPDATE Episode SET title = :title, description = :description, audioUrl = :audioUrl, artworkUrl = :artworkUrl,
            publishedAt = :publishedAt, durationMs = CASE WHEN durationMs > 0 THEN durationMs ELSE :durationMs END,
-           sizeBytes = CASE WHEN downloadState = 'DONE' THEN sizeBytes ELSE :sizeBytes END
+           sizeBytes = CASE WHEN downloadState = 'DONE' THEN sizeBytes ELSE :sizeBytes END,
+           number = CASE WHEN :counted THEN number ELSE :number END,
+           season = CASE WHEN :counted THEN season ELSE :season END
            WHERE id = :id""",
     )
     suspend fun updateFromFeed(
         id: Long, title: String, description: String, audioUrl: String, artworkUrl: String?,
-        publishedAt: Long, durationMs: Long, sizeBytes: Long,
+        publishedAt: Long, durationMs: Long, sizeBytes: Long, number: Int?, season: Int?, counted: Boolean,
     )
 
     @Query("UPDATE Episode SET positionMs = :positionMs, lastPlayedAt = :now WHERE id = :id")
@@ -206,6 +242,9 @@ interface EpisodeDao {
 
     @Query("UPDATE Episode SET played = :played, positionMs = 0 WHERE id IN (:ids)")
     suspend fun setPlayed(ids: List<Long>, played: Boolean)
+
+    @Query("UPDATE Episode SET played = 1, positionMs = 0, lastPlayedAt = MAX(lastPlayedAt, :at) WHERE id = :id")
+    suspend fun importPlayed(id: Long, at: Long)
 
     @Query("UPDATE Episode SET played = 0 WHERE id = :id")
     suspend fun clearPlayed(id: Long)
@@ -253,9 +292,23 @@ interface QueueDao {
     }
 }
 
-@Database(entities = [Podcast::class, Episode::class, QueueItem::class], version = 1, exportSchema = false)
+@Database(entities = [Podcast::class, Episode::class, QueueItem::class], version = 2, exportSchema = false)
 abstract class MurmurDb : RoomDatabase() {
     abstract fun podcasts(): PodcastDao
     abstract fun episodes(): EpisodeDao
     abstract fun queue(): QueueDao
+
+    companion object {
+        /** Episode numbers, and a New screen without the back catalogue. */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Episode ADD COLUMN number INTEGER")
+                db.execSQL("ALTER TABLE Episode ADD COLUMN season INTEGER")
+                db.execSQL("ALTER TABLE Episode ADD COLUMN isNew INTEGER NOT NULL DEFAULT 0")
+                // The numbers come from the feeds, so every feed has to be read in full once more, and soon.
+                db.execSQL("UPDATE Podcast SET etag = NULL, lastModified = NULL")
+                db.execSQL("UPDATE Podcast SET refreshedAt = refreshedAt - 3600000 WHERE refreshedAt > 3600000")
+            }
+        }
+    }
 }

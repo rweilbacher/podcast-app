@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.murmur.data.Direction
+import app.murmur.data.EpisodeRow
 import app.murmur.data.Podcast
 import app.murmur.download.Downloads
 
@@ -68,7 +69,7 @@ fun ShowScreen(model: AppModel, id: Long, onBack: () -> Unit, onNotes: (Long) ->
     }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Header(model, show, all.orEmpty().filter { !it.played }.map { it.id }, onBack) }
+        item { Header(model, show, all.orEmpty(), onBack) }
         item {
             Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp),
@@ -112,7 +113,7 @@ fun ShowScreen(model: AppModel, id: Long, onBack: () -> Unit, onNotes: (Long) ->
 }
 
 @Composable
-private fun Header(model: AppModel, show: Podcast, unplayed: List<Long>, onBack: () -> Unit) {
+private fun Header(model: AppModel, show: Podcast, episodes: List<EpisodeRow>, onBack: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column {
@@ -126,7 +127,13 @@ private fun Header(model: AppModel, show: Podcast, unplayed: List<Long>, onBack:
                         { Text("Download new episodes") }, { model.setAutoDownload(show.id, !show.autoDownload) },
                         trailingIcon = { if (show.autoDownload) Icon(Icons.Rounded.Check, "On") },
                     )
-                    DropdownMenuItem({ Text("Mark all as played") }, { menu = false; model.markAllPlayed(unplayed) })
+                    for (played in listOf(true, false)) {
+                        val ids = episodes.filter { it.played != played }.map { it.id }
+                        DropdownMenuItem(
+                            { Text(if (played) "Mark all as played" else "Mark all as unplayed") },
+                            { menu = false; model.markAll(ids, played) }, enabled = ids.isNotEmpty(),
+                        )
+                    }
                     if (show.subscribed) DropdownMenuItem(
                         { Text(if (show.isLocal) "Remove from Murmur" else "Unsubscribe") },
                         {

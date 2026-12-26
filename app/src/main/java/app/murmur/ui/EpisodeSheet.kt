@@ -2,10 +2,12 @@ package app.murmur.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -46,42 +49,45 @@ fun EpisodeSheet(model: AppModel, id: Long, onShow: (Long) -> Unit, onClose: () 
     val notes by produceState("", id) { value = model.repo.db.episodes().notes(id).orEmpty() }
     val now by model.nowPlaying.collectAsStateWithLifecycle()
     val download = rememberDownloadAction(model)
-    ModalBottomSheet(onClose) {
-        if (episode != null) Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().clickable(onClickLabel = "Open show") { onShow(episode.podcastId) },
-                verticalAlignment = Alignment.CenterVertically,
+    // Always the full height, so that notes arriving late can't move the sheet while it slides in.
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Box(Modifier.fillMaxSize()) {
+            if (episode != null) Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
             ) {
-                Artwork(episode.artworkUrl, episode.podcastTitle, Modifier.size(52.dp), 10.dp)
-                Column(Modifier.padding(start = 12.dp)) {
-                    Text(episode.podcastTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    Text(episode.detail(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier.fillMaxWidth().clickable(onClickLabel = "Open show") { onShow(episode.podcastId) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Artwork(episode.artworkUrl, episode.podcastTitle, Modifier.size(52.dp), 10.dp)
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(episode.podcastTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        Text(episode.detail(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
-            }
-            Text(episode.title, Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.headlineSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                val current = now?.episode?.id == id
-                if (!current) Button({ model.carryOn(episode); onClose() }) {
-                    Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
-                    Text(if (episode.inProgress) "Resume" else "Play", Modifier.padding(start = 6.dp))
+                Text(episode.title, Modifier.padding(vertical = 14.dp), style = MaterialTheme.typography.headlineSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    val current = now?.episode?.id == id
+                    if (!current) Button({ model.carryOn(episode); onClose() }) {
+                        Icon(Icons.Rounded.PlayArrow, null, Modifier.size(20.dp))
+                        Text(if (episode.inProgress) "Resume" else "Play", Modifier.padding(start = 6.dp))
+                    }
+                    if (!current && now != null) {
+                        AssistChip({ model.playNext(id); onClose() }, { Text("Play next") })
+                        AssistChip({ model.playLast(id); onClose() }, { Text("Play last") })
+                    }
+                    if (!episode.local) AssistChip({ download(episode) }, { Text(downloadLabel(episode)) })
+                    AssistChip({ model.setPlayed(id, !episode.played) }, { Text(if (episode.played) "Mark unplayed" else "Mark played") })
                 }
-                if (!current && now != null) {
-                    AssistChip({ model.playNext(id); onClose() }, { Text("Play next") })
-                    AssistChip({ model.playLast(id); onClose() }, { Text("Play last") })
+                val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
+                val text = remember(notes, link) {
+                    // Plain-text notes keep their line breaks, which HTML would swallow.
+                    val html = if (tag.containsMatchIn(notes)) notes else notes.replace("\n", "<br>")
+                    AnnotatedString.fromHtml(html.replace(Regex("<img[^>]*>"), ""), link)
                 }
-                if (!episode.local) AssistChip({ download(episode) }, { Text(downloadLabel(episode)) })
-                AssistChip({ model.setPlayed(id, !episode.played) }, { Text(if (episode.played) "Mark unplayed" else "Mark played") })
-            }
-            val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
-            val text = remember(notes, link) {
-                // Plain-text notes keep their line breaks, which HTML would swallow.
-                val html = if (tag.containsMatchIn(notes)) notes else notes.replace("\n", "<br>")
-                AnnotatedString.fromHtml(html.replace(Regex("<img[^>]*>"), ""), link)
-            }
-            SelectionContainer {
-                Text(text, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyLarge)
+                SelectionContainer {
+                    Text(text, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyLarge)
+                }
             }
         }
     }

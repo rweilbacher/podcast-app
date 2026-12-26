@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -162,7 +163,7 @@ fun DownloadButton(episode: EpisodeRow, progress: Float?, onClick: () -> Unit) {
     if (episode.local) return
     IconButton(onClick) {
         when (episode.downloadState) {
-            DownloadState.DONE -> Icon(Icons.Rounded.CheckCircle, "Downloaded. Tap to remove", tint = MaterialTheme.colorScheme.primary)
+            DownloadState.DONE -> Icon(Icons.Rounded.DownloadDone, "Downloaded. Tap to remove", tint = MaterialTheme.colorScheme.primary)
             DownloadState.FAILED -> Icon(Icons.Rounded.ErrorOutline, "Download failed. Tap to try again", tint = MaterialTheme.colorScheme.error)
             DownloadState.NONE -> Icon(Icons.Rounded.Download, "Download", tint = MaterialTheme.colorScheme.onSurfaceVariant)
             DownloadState.QUEUED, DownloadState.DOWNLOADING -> {
@@ -194,16 +195,19 @@ fun EpisodeItem(
             Artwork(episode.artworkUrl, episode.podcastTitle, Modifier.size(56.dp), 10.dp)
             Spacer(Modifier.width(14.dp))
         }
-        Column(Modifier.weight(1f).alpha(if (episode.played && !current) 0.55f else 1f)) {
+        Column(Modifier.weight(1f)) {
             Text(
-                episode.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                episode.title, Modifier.alpha(if (episode.played && !current) 0.55f else 1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
             Spacer(Modifier.height(3.dp))
-            Text(
-                episode.detail(position), style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (episode.played) PlayedMark(Modifier.padding(end = 8.dp))
+                Text(
+                    episode.detail(position, sayPlayed = false), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (!episode.played && position > 0 && episode.durationMs > 0) {
                 Spacer(Modifier.height(7.dp))
                 ProgressLine(position.toFloat() / episode.durationMs, Modifier.width(120.dp))
@@ -225,6 +229,17 @@ fun EpisodeItem(
                 )
             }
         }
+    }
+}
+
+@Composable
+fun PlayedMark(modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Rounded.CheckCircle, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Text(
+            "Played", Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 

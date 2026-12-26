@@ -137,7 +137,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun openAddress(address: String) = job("Opening the address") { openShows.send(repo.open(address)) }
 
     fun setSubscribed(podcast: Podcast, on: Boolean) = job {
-        if (on) repo.db.podcasts().setSubscribed(podcast.id, true) else repo.unsubscribe(podcast)
+        if (on) repo.subscribe(podcast.id) else repo.unsubscribe(podcast)
     }
 
     fun runSearch() {
@@ -163,9 +163,19 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun addFolder(uri: Uri) = job("Adding the folder") { openShows.send(LocalFiles.addFolder(app, repo, uri)) }
 
-    fun importOpml(uri: Uri) = job("Importing your shows") {
-        val (ok, all) = repo.importOpml(uri)
-        say(if (all == 0) "No shows found in that file." else if (ok == all) "Imported $all shows." else "Imported $ok of $all shows. The rest didn't respond.")
+    fun importFile(uri: Uri) = job("Importing your shows") {
+        val result = repo.import(uri)
+        say(
+            when {
+                result.shows == 0 -> "No shows found in that file."
+                else -> listOfNotNull(
+                    if (result.answered == result.shows) "Imported ${count(result.shows, "show")}."
+                    else "Imported ${result.answered} of ${count(result.shows, "show")}. The rest didn't respond, so import the file again later.",
+                    if (result.listened) "Marked ${count(result.played, "episode")} as played" +
+                        (if (result.started > 0) " and kept your place in ${result.started}." else ".") else null,
+                ).joinToString(" ")
+            },
+        )
     }
 
     fun exportOpml(uri: Uri) = job {
@@ -198,7 +208,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setPlayed(id: Long, played: Boolean) = job { repo.setPlayed(id, played) }
-    fun markAllPlayed(ids: List<Long>) = job { ids.chunked(500).forEach { repo.db.episodes().setPlayed(it, true) } }
+    fun markAll(ids: List<Long>, played: Boolean) = job { ids.chunked(500).forEach { repo.db.episodes().setPlayed(it, played) } }
     fun playNext(id: Long) = job { repo.playNext(id); say("Plays next") }
     fun playLast(id: Long) = job { repo.playLast(id); say("Added to the end of the list") }
     fun removeFromQueue(id: Long) = job { repo.removeFromQueue(id) }

@@ -23,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Inbox
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +30,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -60,7 +60,6 @@ private enum class Tab(val route: String, val label: String, val icon: ImageVect
     SHOWS("shows", "Shows", Icons.Rounded.GridView),
     NEW("new", "New", Icons.Rounded.Inbox),
     DOWNLOADS("downloads", "Downloads", Icons.Rounded.DownloadDone),
-    SEARCH("search", "Search", Icons.Rounded.Search),
 }
 
 @Composable
@@ -73,17 +72,21 @@ fun AppUi(model: AppModel) {
     var notesFor by rememberSaveable { mutableStateOf<Long?>(null) }
     val route = nav.currentBackStackEntryAsState().value?.destination?.route
 
-    LaunchedEffect(Unit) { model.messages.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(Unit) { model.messages.collect { snackbar.showSnackbar(it, duration = if (it.length > 60) SnackbarDuration.Long else SnackbarDuration.Short) } }
     LaunchedEffect(Unit) {
         model.showsToOpen.collect {
             model.playerOpen.value = false
             nav.navigate("show/$it") { launchSingleTop = true }
         }
     }
-    fun go(tab: Tab) = nav.navigate(tab.route) {
-        popUpTo(Tab.SHOWS.route) { saveState = true }
-        launchSingleTop = true
-        restoreState = true
+    fun go(tab: Tab) {
+        // The first tab lies under everything else, search and open shows included.
+        if (tab == Tab.SHOWS) nav.popBackStack(tab.route, inclusive = false, saveState = true)
+        else nav.navigate(tab.route) {
+            popUpTo(Tab.SHOWS.route) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -112,11 +115,11 @@ fun AppUi(model: AppModel) {
             ) {
                 val openShow: (Long) -> Unit = { nav.navigate("show/$it") }
                 composable(Tab.SHOWS.route) {
-                    ShowsScreen(model, openShow, { go(Tab.SEARCH) }, { nav.navigate("settings") })
+                    ShowsScreen(model, openShow, { nav.navigate("search") }, { nav.navigate("settings") })
                 }
                 composable(Tab.NEW.route) { NewScreen(model) { notesFor = it } }
                 composable(Tab.DOWNLOADS.route) { DownloadsScreen(model) { notesFor = it } }
-                composable(Tab.SEARCH.route) { SearchScreen(model) }
+                composable("search") { SearchScreen(model) { nav.popBackStack() } }
                 composable("show/{id}", listOf(navArgument("id") { type = NavType.LongType })) {
                     ShowScreen(model, it.arguments!!.getLong("id"), { nav.popBackStack() }) { id -> notesFor = id }
                 }

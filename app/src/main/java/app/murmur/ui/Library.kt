@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -66,17 +67,17 @@ import app.murmur.data.PodcastWithCount
 import app.murmur.data.Repository
 import app.murmur.download.Downloads
 
-class AddActions(val files: () -> Unit, val folder: () -> Unit, val opml: () -> Unit)
+class AddActions(val files: () -> Unit, val folder: () -> Unit, val import: () -> Unit)
 
 @Composable
 fun rememberAddActions(model: AppModel): AddActions {
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { model.addFiles(it) }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? -> uri?.let(model::addFolder) }
-    val opml = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(model::importOpml) }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(model::importFile) }
     return AddActions(
         { files.launch(arrayOf("audio/*", "application/ogg", "video/mp4")) }, { folder.launch(null) },
-        // Phones rarely know the OPML type, so every file is offered.
-        { opml.launch(arrayOf("*/*")) },
+        // Phones rarely know the types of OPML files and backups, so every file is offered.
+        { import.launch(arrayOf("*/*")) },
     )
 }
 
@@ -106,10 +107,11 @@ fun ShowsScreen(model: AppModel, onShow: (Long) -> Unit, onSearch: () -> Unit, o
                             @Composable
                             fun entry(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, action: () -> Unit) =
                                 DropdownMenuItem({ Text(label) }, { menu = false; action() }, leadingIcon = { Icon(icon, null) })
+                            entry("Search for a show", Icons.Rounded.Search, onSearch)
                             entry("Audio files", Icons.Rounded.AudioFile, add.files)
                             entry("Folder of audio", Icons.Rounded.CreateNewFolder, add.folder)
                             entry("Feed or audio address", Icons.Rounded.Link) { address = true }
-                            entry("Import from another app", Icons.Rounded.FileOpen, add.opml)
+                            entry("Import from another app", Icons.Rounded.FileOpen, add.import)
                         }
                     }
                     IconButton(onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
@@ -119,10 +121,10 @@ fun ShowsScreen(model: AppModel, onShow: (Long) -> Unit, onSearch: () -> Unit, o
             if (shows.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 EmptyState(
                     Icons.Rounded.GraphicEq, "Nothing here yet",
-                    "Search for a show, or bring your subscriptions over. In Podcast Addict, export an OPML file, then import it here.",
+                    "Search for a show, or bring yours over. From Podcast Addict, import a backup file to keep what you've played. From other apps, use an OPML file.",
                 ) {
                     Button(onSearch) { Text("Find a show") }
-                    TextButton(add.opml) { Text("Import an OPML file") }
+                    TextButton(add.import) { Text("Import from another app") }
                     TextButton(add.files) { Text("Add audio files") }
                 }
             }
@@ -208,7 +210,7 @@ fun NewScreen(model: AppModel, onNotes: (Long) -> Unit) {
     val refreshing by model.refreshing.collectAsStateWithLifecycle()
     PullToRefreshBox(refreshing, { model.refreshAll() }, Modifier.fillMaxSize()) {
         EpisodeList(model, "New", episodes, "latest", onNotes) {
-            EmptyState(Icons.Rounded.Inbox, "No episodes yet", "New episodes of the shows you subscribe to appear here.")
+            EmptyState(Icons.Rounded.Inbox, "Nothing new yet", "Episodes that come out after you subscribe to a show appear here. Older ones are on the show's own page.")
         }
     }
 }
