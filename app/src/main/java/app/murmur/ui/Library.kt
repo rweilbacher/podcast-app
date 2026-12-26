@@ -210,7 +210,7 @@ fun NewScreen(model: AppModel, onNotes: (Long) -> Unit) {
     val refreshing by model.refreshing.collectAsStateWithLifecycle()
     PullToRefreshBox(refreshing, { model.refreshAll() }, Modifier.fillMaxSize()) {
         EpisodeList(model, "New", episodes, "latest", onNotes) {
-            EmptyState(Icons.Rounded.Inbox, "Nothing new yet", "Episodes that come out after you subscribe to a show appear here. Older ones are on the show's own page.")
+            EmptyState(Icons.Rounded.Inbox, "Nothing new yet", "Episodes that come out after you subscribe to a show appear here. To add an older one, hold it on the show's page.")
         }
     }
 }
@@ -252,7 +252,7 @@ private fun EpisodeList(
         items(episodes, key = { it.id }) { episode ->
             EpisodeItem(
                 episode, now, progress[episode.id], true, { onNotes(episode.id) },
-                { model.player.play(episode.id, episodes, source) }, { download(episode) },
+                { model.player.play(episode.id, episodes, source) }, { download(episode) }, { model.setNew(episode.id, it) },
             )
         }
     }

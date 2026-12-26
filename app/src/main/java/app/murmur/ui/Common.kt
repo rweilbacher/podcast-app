@@ -32,10 +32,13 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,7 +46,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -59,6 +64,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -182,52 +188,65 @@ fun DownloadButton(episode: EpisodeRow, progress: Float?, onClick: () -> Unit) {
 @Composable
 fun EpisodeItem(
     episode: EpisodeRow, now: NowPlaying?, progress: Float?, showArtwork: Boolean, onOpen: () -> Unit, onPlay: () -> Unit,
-    onDownload: () -> Unit,
+    onDownload: () -> Unit, onNew: (Boolean) -> Unit,
 ) {
     val current = now?.episode?.id == episode.id
     val position = if (current) now.positionMs else episode.positionMs
-    Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "Show notes", onClick = onOpen)
-            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (showArtwork) {
-            Artwork(episode.artworkUrl, episode.podcastTitle, Modifier.size(56.dp), 10.dp)
-            Spacer(Modifier.width(14.dp))
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                episode.title, Modifier.alpha(if (episode.played && !current) 0.55f else 1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(3.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (episode.played) PlayedMark(Modifier.padding(end = 8.dp))
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.fillMaxWidth()
+                .combinedClickable(
+                    onClickLabel = "Show notes", onLongClickLabel = "More options", onLongClick = { menu = true }, onClick = onOpen,
+                )
+                .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (showArtwork) {
+                Artwork(episode.artworkUrl, episode.podcastTitle, Modifier.size(56.dp), 10.dp)
+                Spacer(Modifier.width(14.dp))
+            }
+            Column(Modifier.weight(1f)) {
                 Text(
-                    episode.detail(position, sayPlayed = false), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    episode.title, Modifier.alpha(if (episode.played && !current) 0.55f else 1f),
+                    style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                 )
+                Spacer(Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (episode.played) PlayedMark(Modifier.padding(end = 8.dp))
+                    Text(
+                        episode.detail(position, sayPlayed = false), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (!episode.played && position > 0 && episode.durationMs > 0) {
+                    Spacer(Modifier.height(7.dp))
+                    ProgressLine(position.toFloat() / episode.durationMs, Modifier.width(120.dp))
+                }
             }
-            if (!episode.played && position > 0 && episode.durationMs > 0) {
-                Spacer(Modifier.height(7.dp))
-                ProgressLine(position.toFloat() / episode.durationMs, Modifier.width(120.dp))
+            DownloadButton(episode, progress, onDownload)
+            IconButton(onPlay) {
+                val playing = current && now.playing
+                Box(
+                    Modifier.size(38.dp).clip(CircleShape).background(
+                        if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play",
+                        Modifier.size(22.dp),
+                        tint = if (current) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
-        DownloadButton(episode, progress, onDownload)
-        IconButton(onPlay) {
-            val playing = current && now.playing
-            Box(
-                Modifier.size(38.dp).clip(CircleShape).background(
-                    if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play",
-                    Modifier.size(22.dp),
-                    tint = if (current) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                )
-            }
+        DropdownMenu(menu, { menu = false }, offset = DpOffset(20.dp, (-12).dp)) {
+            DropdownMenuItem(
+                { Text(if (episode.isNew) "Remove from New" else "Add to New") }, { menu = false; onNew(!episode.isNew) },
+                leadingIcon = { Icon(Icons.Rounded.Inbox, null) },
+            )
         }
     }
 }

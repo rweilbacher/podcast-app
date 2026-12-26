@@ -83,6 +83,20 @@ class UpgradeTest {
         assertEquals(emptyList<String>(), new())
     }
 
+    @Test fun `episodes can be put on New by hand`() = runBlocking {
+        serve(feed(3 to "B", 10 to "A"))
+        val id = repo.open(server.url("/f").toString())
+        val old = rows(id).single { it.title == "A" }
+        db.episodes().setNew(old.id, true)
+        assertEquals(listOf("A"), new())
+        // It outlives the tidying of shows that were only looked at, and subscribing.
+        db.podcasts().deletePreviews(now + day)
+        repo.subscribe(id)
+        assertEquals(listOf("A"), new())
+        db.episodes().setNew(old.id, false)
+        assertEquals(emptyList<String>(), new())
+    }
+
     @Test fun `counts episodes when the feed has no numbers`() = runBlocking {
         serve(feed(1 to "Buttons", 8 to "Chairs"))
         val id = repo.open(server.url("/f").toString(), subscribe = true)

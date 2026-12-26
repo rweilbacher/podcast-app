@@ -62,7 +62,7 @@ data class Episode(
     val number: Int? = null,
     /** Only kept for shows with more than one season. */
     val season: Int? = null,
-    /** Came out after the listener subscribed, so it belongs on the New screen. */
+    /** On the New screen: it came out after the listener subscribed, or they put it there. */
     @ColumnInfo(defaultValue = "0") val isNew: Boolean = false,
 )
 
@@ -93,6 +93,7 @@ data class EpisodeRow(
     val local: Boolean,
     val number: Int? = null,
     val season: Int? = null,
+    val isNew: Boolean = false,
 ) {
     val downloaded get() = downloadState == DownloadState.DONE
     val inProgress get() = !played && positionMs > 0
@@ -105,7 +106,7 @@ private const val ROW = """
     SELECT e.id, e.podcastId, e.title, e.audioUrl, e.publishedAt, e.durationMs, e.sizeBytes, e.positionMs,
            e.played, e.lastPlayedAt, e.downloadState, e.filePath, p.title AS podcastTitle,
            COALESCE(e.artworkUrl, p.artworkUrl) AS artworkUrl, p.feedUrl LIKE 'local:%' AS local,
-           e.number, e.season
+           e.number, e.season, e.isNew
     FROM Episode e JOIN Podcast p ON p.id = e.podcastId
 """
 
@@ -160,7 +161,7 @@ interface PodcastDao {
     /** Shows that were only previewed: nothing kept from them, so they can go. */
     @Query(
         """DELETE FROM Podcast WHERE subscribed = 0 AND refreshedAt < :before AND NOT EXISTS
-           (SELECT 1 FROM Episode e WHERE e.podcastId = Podcast.id AND (e.downloadState != 'NONE' OR e.lastPlayedAt > 0
+           (SELECT 1 FROM Episode e WHERE e.podcastId = Podcast.id AND (e.downloadState != 'NONE' OR e.lastPlayedAt > 0 OR e.isNew = 1
             OR e.id IN (SELECT episodeId FROM QueueItem)))""",
     )
     suspend fun deletePreviews(before: Long)
@@ -181,7 +182,7 @@ interface EpisodeDao {
     @Query("$ROW WHERE e.podcastId = :podcastId ORDER BY e.publishedAt DESC, e.id ASC")
     fun ofPodcast(podcastId: Long): Flow<List<EpisodeRow>>
 
-    @Query("$ROW WHERE p.subscribed = 1 AND e.isNew = 1 ORDER BY e.publishedAt DESC LIMIT 300")
+    @Query("$ROW WHERE e.isNew = 1 ORDER BY e.publishedAt DESC LIMIT 300")
     fun latest(): Flow<List<EpisodeRow>>
 
     @Query("$ROW WHERE e.played = 0 AND e.positionMs > 0 ORDER BY e.lastPlayedAt DESC LIMIT 20")
@@ -213,6 +214,9 @@ interface EpisodeDao {
 
     @Query("SELECT id, guid, audioUrl, title, publishedAt, played, positionMs FROM Episode WHERE podcastId = :podcastId")
     suspend fun forMatching(podcastId: Long): List<MatchRow>
+
+    @Query("UPDATE Episode SET isNew = :isNew WHERE id = :id")
+    suspend fun setNew(id: Long, isNew: Boolean)
 
     @Query("UPDATE Episode SET isNew = 0 WHERE podcastId = :podcastId")
     suspend fun clearNew(podcastId: Long)

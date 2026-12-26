@@ -8,6 +8,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.GridView
@@ -44,8 +44,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -155,26 +155,46 @@ fun AppUi(model: AppModel) {
     }
 }
 
+/** The title, and below it everything needed to steer playback without opening the player. */
 @Composable
 private fun MiniPlayer(now: NowPlaying, model: AppModel) {
     val back by model.settings.skipBackSec.flow.collectAsStateWithLifecycle()
-    Column(Modifier.clickable(onClickLabel = "Open player") { model.playerOpen.value = true }) {
-        Box(Modifier.fillMaxWidth()) {
-            ProgressLine(if (now.durationMs > 0) now.positionMs.toFloat() / now.durationMs else 0f, Modifier.fillMaxWidth())
-        }
-        Row(Modifier.padding(start = 14.dp, end = 12.dp, top = 9.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Artwork(now.episode.artworkUrl, now.episode.podcastTitle, Modifier.size(46.dp), 9.dp)
-            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(now.episode.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    now.error ?: if (now.durationMs > 0) "${length(now.durationMs - now.positionMs)} left" else now.episode.podcastTitle,
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+    val forward by model.settings.skipForwardSec.flow.collectAsStateWithLifecycle()
+    val direction by model.settings.direction.flow.collectAsStateWithLifecycle()
+    val open = { model.playerOpen.value = true }
+    Column(Modifier.clickable(onClickLabel = "Open player", onClick = open)) {
+        ProgressLine(if (now.durationMs > 0) now.positionMs.toFloat() / now.durationMs else 0f, Modifier.fillMaxWidth())
+        Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+            // On a narrow screen, or with a large display size, the buttons need the room.
+            val roomy = LocalConfiguration.current.screenWidthDp >= 350
+            if (roomy) Artwork(now.episode.artworkUrl, now.episode.podcastTitle, Modifier.size(60.dp), 11.dp)
+            Column(Modifier.weight(1f).padding(start = if (roomy) 12.dp else 0.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        now.episode.title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (now.durationMs > 0) Text(
+                        "${length(now.durationMs - now.positionMs)} left", Modifier.padding(start = 10.dp), maxLines = 1,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                now.error?.let {
+                    Text(
+                        it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SkipButton(back, false, model.player::skipBack, open, Modifier.size(48.dp))
+                    PlayButton(now.playing, now.buffering, 46.dp, model.player::toggle)
+                    SkipButton(forward, true, model.player::skipForward, open, Modifier.size(48.dp))
+                    DirectionSwitch(direction, { model.settings.direction.value = it })
+                }
             }
-            SkipButton(back, false, model.player::skipBack, { model.playerOpen.value = true }, Modifier.size(48.dp).clip(CircleShape))
-            Spacer(Modifier.width(6.dp))
-            PlayButton(now.playing, now.buffering, 46.dp, model.player::toggle)
         }
     }
 }

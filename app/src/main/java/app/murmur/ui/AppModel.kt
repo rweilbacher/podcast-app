@@ -208,6 +208,10 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setPlayed(id: Long, played: Boolean) = job { repo.setPlayed(id, played) }
+    fun setNew(id: Long, isNew: Boolean) = job {
+        repo.db.episodes().setNew(id, isNew)
+        say(if (isNew) "Added to New" else "Removed from New")
+    }
     fun markAll(ids: List<Long>, played: Boolean) = job { ids.chunked(500).forEach { repo.db.episodes().setPlayed(it, played) } }
     fun playNext(id: Long) = job { repo.playNext(id); say("Plays next") }
     fun playLast(id: Long) = job { repo.playLast(id); say("Added to the end of the list") }

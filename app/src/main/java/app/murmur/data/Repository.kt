@@ -170,12 +170,7 @@ class Repository(
     }
 
     /** Only what comes out from now on counts as new. */
-    suspend fun subscribe(id: Long) = db.withTransaction {
-        if (db.podcasts().get(id)?.subscribed == false) {
-            db.episodes().clearNew(id)
-            db.podcasts().setSubscribed(id, true)
-        }
-    }
+    suspend fun subscribe(id: Long) = db.podcasts().setSubscribed(id, true)
 
     suspend fun unsubscribe(podcast: Podcast) {
         if (podcast.isLocal) {
@@ -183,6 +178,7 @@ class Repository(
             db.podcasts().delete(podcast.id)
         } else {
             db.podcasts().setSubscribed(podcast.id, false)
+            db.episodes().clearNew(podcast.id)
         }
     }
 

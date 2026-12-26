@@ -106,7 +106,7 @@ fun ShowScreen(model: AppModel, id: Long, onBack: () -> Unit, onNotes: (Long) ->
             EpisodeItem(
                 episode, now, progress[episode.id], false, { onNotes(episode.id) },
                 { model.player.play(episode.id, episodes, if (filter == Filter.DOWNLOADED) "" else showSource(id, show.oldestFirst)) },
-                { download(episode) },
+                { download(episode) }, { model.setNew(episode.id, it) },
             )
         }
     }
