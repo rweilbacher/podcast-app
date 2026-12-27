@@ -49,5 +49,5 @@ class MurmurApp : Application(), SingletonImageLoader.Factory {
 }
 
 object BuildInfo {
-    const val VERSION = "0.5.1"
+    const val VERSION = "0.6.0"
 }

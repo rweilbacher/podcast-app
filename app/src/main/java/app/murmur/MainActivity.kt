@@ -10,7 +10,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.murmur.ui.AppModel
 import app.murmur.ui.AppUi
 import app.murmur.ui.MurmurTheme
@@ -23,7 +25,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         if (savedInstanceState == null) handle(intent)
-        setContent { MurmurTheme { Surface(color = MaterialTheme.colorScheme.background) { AppUi(model) } } }
+        setContent {
+            val accent by model.settings.accent.flow.collectAsStateWithLifecycle()
+            MurmurTheme(accent) { Surface(color = MaterialTheme.colorScheme.background) { AppUi(model) } }
+        }
     }
 
     override fun onStart() {

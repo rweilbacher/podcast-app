@@ -72,6 +72,9 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("Settings", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+            Section("Colour")
+            ColourPicker(model)
+
             Section("Playback")
             Column(Modifier.padding(horizontal = 20.dp)) { SkipLengths(model) }
             val headset by settings.headsetSkip.flow.collectAsStateWithLifecycle()

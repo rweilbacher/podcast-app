@@ -51,8 +51,15 @@ class Settings(context: Context) {
     /** The episode last loaded in the player. Survives restarts, so it is what a headset press resumes. */
     val currentEpisode = Setting(prefs.getLong("current", 0L)) { prefs.edit { putLong("current", it) } }
 
+    /** The colour of the app, as RRGGBB. */
+    val accent = int("accent", DEFAULT_ACCENT)
+
     /** Where the playing list came from, such as `show:12:desc`. */
     val queueSource = Setting(prefs.getString("queueSource", "").orEmpty()) {
         prefs.edit { putString("queueSource", it) }
+    }
+
+    companion object {
+        const val DEFAULT_ACCENT = 0xE0570F
     }
 }
