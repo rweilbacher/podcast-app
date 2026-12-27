@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Inbox
@@ -67,6 +68,7 @@ import androidx.navigation.navArgument
 private enum class Tab(val route: String, val label: String, val icon: ImageVector) {
     SHOWS("shows", "Shows", Icons.Rounded.GridView),
     NEW("new", "New", Icons.Rounded.Inbox),
+    BOOKMARKS("bookmarks", "Bookmarks", Icons.Rounded.Bookmark),
     DOWNLOADS("downloads", "Downloads", Icons.Rounded.DownloadDone),
 }
 
@@ -126,6 +128,7 @@ fun AppUi(model: AppModel) {
                     ShowsScreen(model, openShow, { nav.navigate("search") }, { nav.navigate("settings") })
                 }
                 composable(Tab.NEW.route) { NewScreen(model) { notesFor = it } }
+                composable(Tab.BOOKMARKS.route) { BookmarksScreen(model) { notesFor = it } }
                 composable(Tab.DOWNLOADS.route) { DownloadsScreen(model) { notesFor = it } }
                 composable("search") { SearchScreen(model) { nav.popBackStack() } }
                 composable("show/{id}", listOf(navArgument("id") { type = NavType.LongType })) {

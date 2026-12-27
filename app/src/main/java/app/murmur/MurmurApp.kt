@@ -30,7 +30,7 @@ class MurmurApp : Application(), SingletonImageLoader.Factory {
     }
     val db: MurmurDb by lazy {
         Room.databaseBuilder(this, MurmurDb::class.java, "murmur.db")
-            .addMigrations(MurmurDb.MIGRATION_1_2, MurmurDb.migration2to3(settings.direction.value == Direction.UP)).build()
+            .addMigrations(MurmurDb.MIGRATION_1_2, MurmurDb.migration2to3(settings.direction.value == Direction.UP), MurmurDb.MIGRATION_3_4).build()
     }
     val settings: Settings by lazy { Settings(this) }
     val directory: Directory by lazy { Directory(http) }
@@ -49,5 +49,5 @@ class MurmurApp : Application(), SingletonImageLoader.Factory {
 }
 
 object BuildInfo {
-    const val VERSION = "0.6.0"
+    const val VERSION = "0.7.0"
 }

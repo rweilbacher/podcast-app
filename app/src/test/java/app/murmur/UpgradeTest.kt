@@ -18,6 +18,7 @@ import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -95,6 +96,37 @@ class UpgradeTest {
         assertEquals(listOf("A"), new())
         db.episodes().setNew(old.id, false)
         assertEquals(emptyList<String>(), new())
+    }
+
+    @Test fun `bookmarks ten episodes at most, in the order they were added`() = runBlocking {
+        suspend fun saved() = db.episodes().saved().first().map { it.title }
+        val old = feed(*(1..12).map { 2 * it to "F$it" }.toTypedArray())
+        serve(old)
+        val first = repo.open(server.url("/f").toString())
+        serve(feed(3 to "G"))
+        val second = repo.open(server.url("/g").toString())
+        val ids = (rows(first) + rows(second)).associate { it.title to it.id }
+        for (title in listOf("F1", "F2", "G")) { assertTrue(repo.setSaved(ids.getValue(title), true)); Thread.sleep(2) }
+        assertEquals(listOf("F1", "F2", "G"), saved())
+
+        for (n in 3..9) { assertTrue(repo.setSaved(ids.getValue("F$n"), true)); Thread.sleep(2) }
+        assertFalse(repo.setSaved(ids.getValue("F10"), true))
+        assertTrue("already there", repo.setSaved(ids.getValue("F1"), true))
+        assertEquals(10, saved().size)
+
+        // Played or taken off, both make room. Marking as unplayed changes nothing.
+        repo.setPlayed(ids.getValue("G"), true)
+        repo.setPlayed(ids.getValue("F1"), false)
+        assertTrue(repo.setSaved(ids.getValue("F10"), true))
+        repo.setSaved(ids.getValue("F2"), false)
+        assertEquals(listOf("F1", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10"), saved())
+
+        // They outlive a refresh, and the tidying of shows that were only looked at.
+        serve(old)
+        repo.refresh(db.podcasts().get(first)!!)
+        db.podcasts().deletePreviews(System.currentTimeMillis() + day)
+        assertEquals(9, saved().size)
+        assertNull(db.podcasts().get(second))
     }
 
     @Test fun `counts episodes when the feed has no numbers`() = runBlocking {
@@ -180,7 +212,7 @@ class UpgradeTest {
             old.execSQL("INSERT INTO QueueItem VALUES (1, 0, 0)")
             old.version = 1
         }
-        val new = Room.databaseBuilder(app, MurmurDb::class.java, name).addMigrations(MurmurDb.MIGRATION_1_2, MurmurDb.migration2to3(up = true)).allowMainThreadQueries().build()
+        val new = Room.databaseBuilder(app, MurmurDb::class.java, name).addMigrations(MurmurDb.MIGRATION_1_2, MurmurDb.migration2to3(up = true), MurmurDb.MIGRATION_3_4).allowMainThreadQueries().build()
         runBlocking {
             val row = new.queue().rows().single()
             assertEquals(listOf("One", 1234L, "/f", null), listOf(row.title, row.positionMs, row.filePath, row.number))
@@ -189,6 +221,7 @@ class UpgradeTest {
             assertTrue(podcast.playUp)
             assertTrue(podcast.refreshedAt in 1 until now)
             assertEquals(0, new.episodes().latest().first().size)
+            assertEquals(0, new.episodes().saved().first().size)
         }
         new.close()
     }

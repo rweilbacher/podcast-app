@@ -71,6 +71,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     val latest = repo.db.episodes().latest().state(null)
     val inProgress = repo.db.episodes().inProgress().state(emptyList())
     val downloads = repo.db.episodes().downloads().state(null)
+    val saved = repo.db.episodes().saved().state(null)
     val subscribedUrls = repo.db.podcasts().subscribedUrls().state(emptyList())
     private val storedQueue = repo.db.queue().observe()
     val queue = storedQueue.state(emptyList())
@@ -214,6 +215,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun setNew(id: Long, isNew: Boolean) = job {
         repo.db.episodes().setNew(id, isNew)
         say(if (isNew) "Added to New" else "Removed from New")
+    }
+    fun setSaved(id: Long, saved: Boolean) = job {
+        if (!repo.setSaved(id, saved)) say("You already have ${Repository.MAX_SAVED} bookmarks. Remove one first.")
     }
     fun markAll(ids: List<Long>, played: Boolean) = job { ids.chunked(500).forEach { repo.db.episodes().setPlayed(it, played) } }
     fun playNext(id: Long) = job { repo.playNext(id); say("Plays next") }

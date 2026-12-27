@@ -67,6 +67,8 @@ data class Episode(
     val season: Int? = null,
     /** On the New screen: it came out after the listener subscribed, or they put it there. */
     @ColumnInfo(defaultValue = "0") val isNew: Boolean = false,
+    /** When the listener bookmarked it, 0 if they didn't. */
+    @ColumnInfo(defaultValue = "0") val savedAt: Long = 0,
 )
 
 /** One row of the playing list. [added] marks episodes the listener put there by hand. */
@@ -97,6 +99,7 @@ data class EpisodeRow(
     val number: Int? = null,
     val season: Int? = null,
     val isNew: Boolean = false,
+    val saved: Boolean = false,
 ) {
     val downloaded get() = downloadState == DownloadState.DONE
     val inProgress get() = !played && positionMs > 0
@@ -109,7 +112,7 @@ private const val ROW = """
     SELECT e.id, e.podcastId, e.title, e.audioUrl, e.publishedAt, e.durationMs, e.sizeBytes, e.positionMs,
            e.played, e.lastPlayedAt, e.downloadState, e.filePath, p.title AS podcastTitle,
            COALESCE(e.artworkUrl, p.artworkUrl) AS artworkUrl, p.feedUrl LIKE 'local:%' AS local,
-           e.number, e.season, e.isNew
+           e.number, e.season, e.isNew, e.savedAt > 0 AS saved
     FROM Episode e JOIN Podcast p ON p.id = e.podcastId
 """
 
@@ -167,7 +170,7 @@ interface PodcastDao {
     /** Shows that were only previewed: nothing kept from them, so they can go. */
     @Query(
         """DELETE FROM Podcast WHERE subscribed = 0 AND refreshedAt < :before AND NOT EXISTS
-           (SELECT 1 FROM Episode e WHERE e.podcastId = Podcast.id AND (e.downloadState != 'NONE' OR e.lastPlayedAt > 0 OR e.isNew = 1
+           (SELECT 1 FROM Episode e WHERE e.podcastId = Podcast.id AND (e.downloadState != 'NONE' OR e.lastPlayedAt > 0 OR e.isNew = 1 OR e.savedAt > 0
             OR e.id IN (SELECT episodeId FROM QueueItem)))""",
     )
     suspend fun deletePreviews(before: Long)
@@ -196,6 +199,9 @@ interface EpisodeDao {
 
     @Query("$ROW WHERE e.downloadState != 'NONE' ORDER BY e.publishedAt DESC")
     fun downloads(): Flow<List<EpisodeRow>>
+
+    @Query("$ROW WHERE e.savedAt > 0 ORDER BY e.savedAt")
+    fun saved(): Flow<List<EpisodeRow>>
 
     @Query("$ROW WHERE e.id = :id")
     fun observe(id: Long): Flow<EpisodeRow?>
@@ -227,6 +233,16 @@ interface EpisodeDao {
     @Query("UPDATE Episode SET isNew = 0 WHERE podcastId = :podcastId")
     suspend fun clearNew(podcastId: Long)
 
+    /** Bookmarks an episode unless there are [limit] already. Returns how many rows changed, so 0 means there was no room. */
+    @Query(
+        """UPDATE Episode SET savedAt = CASE WHEN savedAt > 0 THEN savedAt ELSE :now END
+           WHERE id = :id AND (savedAt > 0 OR (SELECT COUNT(*) FROM Episode WHERE savedAt > 0) < :limit)""",
+    )
+    suspend fun save(id: Long, now: Long, limit: Int): Int
+
+    @Query("UPDATE Episode SET savedAt = 0 WHERE id = :id")
+    suspend fun unsave(id: Long)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(episodes: List<Episode>): List<Long>
 
@@ -250,10 +266,11 @@ interface EpisodeDao {
     @Query("UPDATE Episode SET durationMs = :durationMs WHERE id = :id")
     suspend fun saveDuration(id: Long, durationMs: Long)
 
-    @Query("UPDATE Episode SET played = :played, positionMs = 0 WHERE id IN (:ids)")
+    /** An episode that has been played gives its bookmark back. */
+    @Query("UPDATE Episode SET played = :played, positionMs = 0, savedAt = CASE WHEN :played THEN 0 ELSE savedAt END WHERE id IN (:ids)")
     suspend fun setPlayed(ids: List<Long>, played: Boolean)
 
-    @Query("UPDATE Episode SET played = 1, positionMs = 0, lastPlayedAt = MAX(lastPlayedAt, :at) WHERE id = :id")
+    @Query("UPDATE Episode SET played = 1, positionMs = 0, savedAt = 0, lastPlayedAt = MAX(lastPlayedAt, :at) WHERE id = :id")
     suspend fun importPlayed(id: Long, at: Long)
 
     @Query("UPDATE Episode SET played = 0 WHERE id = :id")
@@ -302,7 +319,7 @@ interface QueueDao {
     }
 }
 
-@Database(entities = [Podcast::class, Episode::class, QueueItem::class], version = 3, exportSchema = false)
+@Database(entities = [Podcast::class, Episode::class, QueueItem::class], version = 4, exportSchema = false)
 abstract class MurmurDb : RoomDatabase() {
     abstract fun podcasts(): PodcastDao
     abstract fun episodes(): EpisodeDao
@@ -327,6 +344,11 @@ abstract class MurmurDb : RoomDatabase() {
                 db.execSQL("ALTER TABLE Podcast ADD COLUMN playUp INTEGER NOT NULL DEFAULT 0")
                 if (up) db.execSQL("UPDATE Podcast SET playUp = 1")
             }
+        }
+
+        /** Bookmarks. */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE Episode ADD COLUMN savedAt INTEGER NOT NULL DEFAULT 0")
         }
     }
 }

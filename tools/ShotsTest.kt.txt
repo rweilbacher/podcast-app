@@ -38,6 +38,7 @@ class ShotsTest {
                 app.db.podcasts().insert(Podcast(i + 1L, "http://x/$i", t, "Some Author", "A weekly show about things that are interesting, funny and mostly true.", subscribed = true, refreshedAt = now))
                 app.db.episodes().insert((1..12).map { n -> Episode((i * 100 + n).toLong(), i + 1L, "g$n", listOf("Pumpkin Slippers", "Wading Through Hamsters", "A Jungle On The ISS")[n % 3], "", "http://x/$n.mp3", null, now - n * day, 3_400_000, positionMs = if (n == 2) 900_000 else 0, played = n in 4..6, lastPlayedAt = if (n == 2) now else 0, number = 100 - n, isNew = n < 3) })
             }
+            for (id in listOf(3L, 101L, 205L, 311L, 9L)) { app.repo.setSaved(id, true); Thread.sleep(3) }
             app.repo.setQueue(emptyList(), 0, "", Direction.DOWN)
         }
         app.settings.currentEpisode.value = 2
@@ -46,7 +47,7 @@ class ShotsTest {
         fun shot(n: String) { settle(); val v = a.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); File("/tmp/shots/$name-$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
         fun tap(x: Float, y: Float) { val d = a.resources.displayMetrics.density; val t = android.os.SystemClock.uptimeMillis()
             for (act in 0..1) a.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + act * 50, act, x * d, y * d, 0)); settle() }
-        shot("shows"); tap(205f, 860f); shot("new"); tap(60f, 860f); tap(390f, 30f); shot("settings"); a.onBackPressedDispatcher.onBackPressed(); settle(); tap(70f, 270f); shot("show")
+        shot("shows"); tap(155f, 860f); shot("new"); tap(258f, 860f); shot("bookmarks"); tap(52f, 860f); tap(390f, 30f); shot("settings"); a.onBackPressedDispatcher.onBackPressed(); settle(); tap(70f, 270f); shot("show")
         a.onBackPressedDispatcher.onBackPressed(); settle(); tap(200f, 753f); shot("player")
     }
 }

@@ -325,6 +325,13 @@ class Repository(
         if (played && settings.deletePlayedDownloads.value) Downloads.delete(context, this, id)
     }
 
+    /** False when all places for bookmarks are taken. */
+    suspend fun setSaved(id: Long, saved: Boolean): Boolean {
+        if (saved) return db.episodes().save(id, System.currentTimeMillis(), MAX_SAVED) > 0
+        db.episodes().unsave(id)
+        return true
+    }
+
     /** Forgets downloads whose file is gone, for example after moving to a new phone. */
     suspend fun checkDownloads() = withContext(Dispatchers.IO) {
         db.episodes().downloaded().filter { it.filePath == null || !File(it.filePath).exists() }
@@ -332,6 +339,9 @@ class Repository(
     }
 
     companion object {
+        /** Few enough that bookmarks get listened to instead of piling up. */
+        const val MAX_SAVED = 10
+
         /** Episodes sometimes reach a feed days after their own date. */
         private const val NEW_GRACE_MS = 7 * 24 * 3600_000L
         private const val PREVIEW_KEEP_MS = 7 * 24 * 3600_000L

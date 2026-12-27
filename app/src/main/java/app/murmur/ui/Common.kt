@@ -28,8 +28,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
@@ -181,10 +183,19 @@ fun rememberDownloadAction(model: AppModel): (EpisodeRow) -> Unit {
     }
 }
 
+/** A plus that turns into a bookmark. Tapping again takes it off. */
 @Composable
-fun DownloadButton(episode: EpisodeRow, progress: Float?, onClick: () -> Unit) {
+fun SaveButton(episode: EpisodeRow, onSave: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    IconButton({ onSave(!episode.saved) }, modifier) {
+        if (episode.saved) Icon(Icons.Rounded.Bookmark, "Bookmarked. Tap to remove", tint = MaterialTheme.colorScheme.primary)
+        else Icon(Icons.Rounded.Add, "Bookmark", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun DownloadButton(episode: EpisodeRow, progress: Float?, onClick: () -> Unit, modifier: Modifier = Modifier) {
     if (episode.local) return
-    IconButton(onClick) {
+    IconButton(onClick, modifier) {
         when (episode.downloadState) {
             DownloadState.DONE -> Icon(Icons.Rounded.DownloadDone, "Downloaded. Tap to remove", tint = MaterialTheme.colorScheme.primary)
             DownloadState.FAILED -> Icon(Icons.Rounded.ErrorOutline, "Download failed. Tap to try again", tint = MaterialTheme.colorScheme.error)
@@ -205,7 +216,7 @@ fun DownloadButton(episode: EpisodeRow, progress: Float?, onClick: () -> Unit) {
 @Composable
 fun EpisodeItem(
     episode: EpisodeRow, now: NowPlaying?, progress: Float?, showArtwork: Boolean, onOpen: () -> Unit, onPlay: () -> Unit,
-    onDownload: () -> Unit, onNew: (Boolean) -> Unit,
+    onDownload: () -> Unit, onNew: (Boolean) -> Unit, onSave: (Boolean) -> Unit,
 ) {
     val current = now?.episode?.id == episode.id
     val position = if (current) now.positionMs else episode.positionMs
@@ -242,7 +253,8 @@ fun EpisodeItem(
                     ProgressLine(position.toFloat() / episode.durationMs, Modifier.width(120.dp))
                 }
             }
-            DownloadButton(episode, progress, onDownload)
+            DownloadButton(episode, progress, onDownload, Modifier.width(40.dp))
+            SaveButton(episode, onSave, Modifier.width(40.dp))
             IconButton(onPlay) {
                 val playing = current && now.playing
                 Box(

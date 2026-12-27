@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FileOpen
@@ -216,6 +217,23 @@ fun NewScreen(model: AppModel, onNotes: (Long) -> Unit) {
     }
 }
 
+/** The episodes to hear next from all shows, in the order they were added. */
+@Composable
+fun BookmarksScreen(model: AppModel, onNotes: (Long) -> Unit) {
+    val episodes = model.saved.collectAsStateWithLifecycle().value ?: return
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Bookmarks") {
+            Text("${episodes.size} of ${Repository.MAX_SAVED}", Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleSmall)
+        }
+        EpisodeList(model, episodes, "saved", onNotes) {
+            EmptyState(
+                Icons.Rounded.BookmarkBorder, "No bookmarks yet",
+                "Tap the plus next to an episode you want to hear. There is room for ${Repository.MAX_SAVED}, and an episode makes room again once you've played it.",
+            )
+        }
+    }
+}
+
 @Composable
 fun DownloadsScreen(model: AppModel, onNotes: (Long) -> Unit) {
     val episodes = model.downloads.collectAsStateWithLifecycle().value ?: return
@@ -246,6 +264,7 @@ private fun EpisodeList(
             EpisodeItem(
                 episode, now, progress[episode.id], true, { onNotes(episode.id) },
                 { model.player.play(episode.id, episodes, source) }, { download(episode) }, { model.setNew(episode.id, it) },
+                { model.setSaved(episode.id, it) },
             )
         }
     }

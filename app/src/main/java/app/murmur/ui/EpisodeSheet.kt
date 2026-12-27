@@ -76,6 +76,7 @@ fun EpisodeSheet(model: AppModel, id: Long, onShow: (Long) -> Unit, onClose: () 
                         AssistChip({ model.playNext(id); onClose() }, { Text("Play next") })
                         AssistChip({ model.playLast(id); onClose() }, { Text("Play last") })
                     }
+                    AssistChip({ model.setSaved(id, !episode.saved) }, { Text(if (episode.saved) "Remove bookmark" else "Bookmark") })
                     if (!episode.local) AssistChip({ download(episode) }, { Text(downloadLabel(episode)) })
                     AssistChip({ model.setPlayed(id, !episode.played) }, { Text(if (episode.played) "Mark unplayed" else "Mark played") })
                 }
