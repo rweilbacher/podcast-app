@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.SwapVert
@@ -31,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,87 +69,94 @@ fun ShowScreen(model: AppModel, id: Long, onBack: () -> Unit, onNotes: (Long) ->
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item { Header(model, show, all.orEmpty(), onBack) }
-        item {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (option in Filter.entries) {
-                    if (show.isLocal && option == Filter.DOWNLOADED) continue
-                    FilterChip(filter == option, { filter = option }, { Text(option.label) })
+    val scroll = rememberLazyListState()
+    // The name moves into the bar once the header with it has gone.
+    val named by remember { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
+
+    Column(Modifier.fillMaxSize()) {
+        TopBar(if (named) show.title else "", onBack) { ShowMenu(model, show, all.orEmpty(), onBack) }
+        LazyColumn(Modifier.fillMaxSize(), scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
+            item { Header(model, show) }
+            item {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    for (option in Filter.entries) {
+                        if (show.isLocal && option == Filter.DOWNLOADED) continue
+                        FilterChip(filter == option, { filter = option }, { Text(option.label) })
+                    }
+                    Spacer(Modifier.weight(1f))
+                    IconButton({ model.setOldestFirst(id, !show.oldestFirst) }) {
+                        Icon(Icons.Rounded.SwapVert, if (show.oldestFirst) "Sorted oldest first" else "Sorted newest first")
+                    }
                 }
-                Spacer(Modifier.weight(1f))
-                IconButton({ model.setOldestFirst(id, !show.oldestFirst) }) {
-                    Icon(Icons.Rounded.SwapVert, if (show.oldestFirst) "Sorted oldest first" else "Sorted newest first")
+                Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        val down = show.direction == Direction.DOWN
+                        Text(if (down) "Playing down the list" else "Playing up the list", style = MaterialTheme.typography.titleSmall)
+                        if (!show.isLocal) Text(
+                            if (down != show.oldestFirst) "Older episodes come next" else "Newer episodes come next",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    DirectionSwitch(show.direction, { model.setDirection(id, it) })
                 }
             }
-            Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    val down = show.direction == Direction.DOWN
-                    Text(if (down) "Playing down the list" else "Playing up the list", style = MaterialTheme.typography.titleSmall)
-                    if (!show.isLocal) Text(
-                        if (down != show.oldestFirst) "Older episodes come next" else "Newer episodes come next",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DirectionSwitch(show.direction, { model.setDirection(id, it) })
+            if (all != null && episodes.isEmpty()) item {
+                Text(
+                    if (all.isEmpty()) "This show has no episodes." else "No ${filter.label.lowercase()} episodes.",
+                    Modifier.padding(horizontal = 20.dp, vertical = 32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(episodes, key = { it.id }) { episode ->
+                EpisodeItem(
+                    episode, now, progress[episode.id], false, { onNotes(episode.id) },
+                    {
+                        val source = showSource(id, show.oldestFirst, downloadsOnly = filter == Filter.DOWNLOADED)
+                        model.player.play(episode.id, episodes, source, show.direction)
+                    },
+                    { download(episode) }, { model.setNew(episode.id, it) },
+                )
             }
         }
-        if (all != null && episodes.isEmpty()) item {
-            Text(
-                if (all.isEmpty()) "This show has no episodes." else "No ${filter.label.lowercase()} episodes.",
-                Modifier.padding(horizontal = 20.dp, vertical = 32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+    }
+}
+
+@Composable
+private fun ShowMenu(model: AppModel, show: Podcast, episodes: List<EpisodeRow>, onBack: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
+        DropdownMenu(menu, { menu = false }) {
+            if (show.subscribed && !show.isLocal) DropdownMenuItem(
+                { Text("Download new episodes") }, { model.setAutoDownload(show.id, !show.autoDownload) },
+                trailingIcon = { if (show.autoDownload) Icon(Icons.Rounded.Check, "On") },
             )
-        }
-        items(episodes, key = { it.id }) { episode ->
-            EpisodeItem(
-                episode, now, progress[episode.id], false, { onNotes(episode.id) },
+            for (played in listOf(true, false)) {
+                val ids = episodes.filter { it.played != played }.map { it.id }
+                DropdownMenuItem(
+                    { Text(if (played) "Mark all as played" else "Mark all as unplayed") },
+                    { menu = false; model.markAll(ids, played) }, enabled = ids.isNotEmpty(),
+                )
+            }
+            if (show.subscribed) DropdownMenuItem(
+                { Text(if (show.isLocal) "Remove from the app" else "Unsubscribe") },
                 {
-                    val source = showSource(id, show.oldestFirst, downloadsOnly = filter == Filter.DOWNLOADED)
-                    model.player.play(episode.id, episodes, source, show.direction)
+                    menu = false
+                    model.setSubscribed(show, false)
+                    onBack()
                 },
-                { download(episode) }, { model.setNew(episode.id, it) },
             )
         }
     }
 }
 
 @Composable
-private fun Header(model: AppModel, show: Podcast, episodes: List<EpisodeRow>, onBack: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
+private fun Header(model: AppModel, show: Podcast) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
-            IconButton(onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            Spacer(Modifier.weight(1f))
-            Box {
-                IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More") }
-                DropdownMenu(menu, { menu = false }) {
-                    if (show.subscribed && !show.isLocal) DropdownMenuItem(
-                        { Text("Download new episodes") }, { model.setAutoDownload(show.id, !show.autoDownload) },
-                        trailingIcon = { if (show.autoDownload) Icon(Icons.Rounded.Check, "On") },
-                    )
-                    for (played in listOf(true, false)) {
-                        val ids = episodes.filter { it.played != played }.map { it.id }
-                        DropdownMenuItem(
-                            { Text(if (played) "Mark all as played" else "Mark all as unplayed") },
-                            { menu = false; model.markAll(ids, played) }, enabled = ids.isNotEmpty(),
-                        )
-                    }
-                    if (show.subscribed) DropdownMenuItem(
-                        { Text(if (show.isLocal) "Remove from the app" else "Unsubscribe") },
-                        {
-                            menu = false
-                            model.setSubscribed(show, false)
-                            onBack()
-                        },
-                    )
-                }
-            }
-        }
-        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Artwork(show.artworkUrl, show.title, Modifier.size(116.dp), 18.dp)
             Spacer(Modifier.width(18.dp))
             Column {

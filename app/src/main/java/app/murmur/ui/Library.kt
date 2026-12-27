@@ -91,43 +91,42 @@ fun ShowsScreen(model: AppModel, onShow: (Long) -> Unit, onSearch: () -> Unit, o
     var address by remember { mutableStateOf(false) }
     val shows = library ?: return
 
-    PullToRefreshBox(refreshing, { model.refreshAll() }, Modifier.fillMaxSize()) {
-        LazyVerticalGrid(
-            GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Shows", Modifier.weight(1f), style = MaterialTheme.typography.displaySmall)
-                    Box {
-                        IconButton({ menu = true }) { Icon(Icons.Rounded.Add, "Add") }
-                        DropdownMenu(menu, { menu = false }) {
-                            @Composable
-                            fun entry(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, action: () -> Unit) =
-                                DropdownMenuItem({ Text(label) }, { menu = false; action() }, leadingIcon = { Icon(icon, null) })
-                            entry("Search for a show", Icons.Rounded.Search, onSearch)
-                            entry("Audio files", Icons.Rounded.AudioFile, add.files)
-                            entry("Folder of audio", Icons.Rounded.CreateNewFolder, add.folder)
-                            entry("Feed or audio address", Icons.Rounded.Link) { address = true }
-                            entry("Import from another app", Icons.Rounded.FileOpen, add.import)
-                        }
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Shows") {
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Rounded.Add, "Add") }
+                DropdownMenu(menu, { menu = false }) {
+                    @Composable
+                    fun entry(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, action: () -> Unit) =
+                        DropdownMenuItem({ Text(label) }, { menu = false; action() }, leadingIcon = { Icon(icon, null) })
+                    entry("Search for a show", Icons.Rounded.Search, onSearch)
+                    entry("Audio files", Icons.Rounded.AudioFile, add.files)
+                    entry("Folder of audio", Icons.Rounded.CreateNewFolder, add.folder)
+                    entry("Feed or audio address", Icons.Rounded.Link) { address = true }
+                    entry("Import from another app", Icons.Rounded.FileOpen, add.import)
+                }
+            }
+            IconButton(onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
+        }
+        PullToRefreshBox(refreshing, { model.refreshAll() }, Modifier.fillMaxSize()) {
+            LazyVerticalGrid(
+                GridCells.Adaptive(104.dp), Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                if (continuing.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { ContinueRow(continuing, model) }
+                if (shows.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                    EmptyState(
+                        Icons.Rounded.GraphicEq, "Nothing here yet",
+                        "Search for a show, or bring yours over. From Podcast Addict, import a backup file to keep what you've played. From other apps, use an OPML file.",
+                    ) {
+                        Button(onSearch) { Text("Find a show") }
+                        TextButton(add.import) { Text("Import from another app") }
+                        TextButton(add.files) { Text("Add audio files") }
                     }
-                    IconButton(onSettings) { Icon(Icons.Rounded.Settings, "Settings") }
                 }
+                items(shows, key = { it.podcast.id }) { ShowTile(it) { onShow(it.podcast.id) } }
             }
-            if (continuing.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { ContinueRow(continuing, model) }
-            if (shows.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                EmptyState(
-                    Icons.Rounded.GraphicEq, "Nothing here yet",
-                    "Search for a show, or bring yours over. From Podcast Addict, import a backup file to keep what you've played. From other apps, use an OPML file.",
-                ) {
-                    Button(onSearch) { Text("Find a show") }
-                    TextButton(add.import) { Text("Import from another app") }
-                    TextButton(add.files) { Text("Add audio files") }
-                }
-            }
-            items(shows, key = { it.podcast.id }) { ShowTile(it) { onShow(it.podcast.id) } }
         }
     }
     if (address) AddressDialog({ address = false }) { model.openAddress(it) }
@@ -207,9 +206,12 @@ private fun AddressDialog(onClose: () -> Unit, onOpen: (String) -> Unit) {
 fun NewScreen(model: AppModel, onNotes: (Long) -> Unit) {
     val episodes = model.latest.collectAsStateWithLifecycle().value ?: return
     val refreshing by model.refreshing.collectAsStateWithLifecycle()
-    PullToRefreshBox(refreshing, { model.refreshAll() }, Modifier.fillMaxSize()) {
-        EpisodeList(model, "New", episodes, "latest", onNotes) {
-            EmptyState(Icons.Rounded.Inbox, "Nothing new yet", "Episodes that come out after you subscribe to a show appear here. To add an older one, hold it on the show's page.")
+    Column(Modifier.fillMaxSize()) {
+        TopBar("New")
+        PullToRefreshBox(refreshing, { model.refreshAll() }, Modifier.fillMaxSize()) {
+            EpisodeList(model, episodes, "latest", onNotes) {
+                EmptyState(Icons.Rounded.Inbox, "Nothing new yet", "Episodes that come out after you subscribe to a show appear here. To add an older one, hold it on the show's page.")
+            }
         }
     }
 }
@@ -218,32 +220,27 @@ fun NewScreen(model: AppModel, onNotes: (Long) -> Unit) {
 fun DownloadsScreen(model: AppModel, onNotes: (Long) -> Unit) {
     val episodes = model.downloads.collectAsStateWithLifecycle().value ?: return
     val bytes = episodes.filter { it.downloaded }.sumOf { it.sizeBytes }
-    EpisodeList(model, "Downloads", episodes, "downloads", onNotes, if (bytes > 0) "${size(bytes)} on this phone" else null) {
-        EmptyState(
-            Icons.Rounded.DownloadDone, "Nothing downloaded",
-            "Tap the arrow next to an episode to keep it on your phone and listen offline.",
-        )
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Downloads") {
+            if (bytes > 0) Text(size(bytes), Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleSmall)
+        }
+        EpisodeList(model, episodes, "downloads", onNotes) {
+            EmptyState(
+                Icons.Rounded.DownloadDone, "Nothing downloaded",
+                "Tap the arrow next to an episode to keep it on your phone and listen offline.",
+            )
+        }
     }
 }
 
 @Composable
 private fun EpisodeList(
-    model: AppModel, title: String, episodes: List<EpisodeRow>, source: String, onNotes: (Long) -> Unit,
-    subtitle: String? = null, empty: @Composable () -> Unit,
+    model: AppModel, episodes: List<EpisodeRow>, source: String, onNotes: (Long) -> Unit, empty: @Composable () -> Unit,
 ) {
     val now by model.nowPlaying.collectAsStateWithLifecycle()
     val progress by Downloads.progress.collectAsStateWithLifecycle()
     val download = rememberDownloadAction(model)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item {
-            ScreenTitle(title) {}
-            subtitle?.let {
-                Text(
-                    it, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
         if (episodes.isEmpty()) item { empty() }
         items(episodes, key = { it.id }) { episode ->
             EpisodeItem(

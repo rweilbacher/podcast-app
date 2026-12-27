@@ -19,31 +19,41 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.murmur.R
 
+/**
+ * Podcasts are orange. `primary` is the darker shade that stays readable as text, and `tertiary` the bright one for larger
+ * areas with something white on it, such as the bar at the top and the play button.
+ */
 private val Night = darkColorScheme(
-    primary = Color(0xFFD6E66B), onPrimary = Color(0xFF1B2106),
-    primaryContainer = Color(0xFF2E3A1C), onPrimaryContainer = Color(0xFFE3EFA0),
-    secondaryContainer = Color(0xFF26312C), onSecondaryContainer = Color(0xFFDDE7E0),
-    background = Color(0xFF0F1513), onBackground = Color(0xFFE9EFEA),
-    surface = Color(0xFF0F1513), onSurface = Color(0xFFE9EFEA),
-    surfaceVariant = Color(0xFF26312C), onSurfaceVariant = Color(0xFF9DABA3),
-    surfaceContainerLowest = Color(0xFF0B100E), surfaceContainerLow = Color(0xFF151C19),
-    surfaceContainer = Color(0xFF19211E), surfaceContainerHigh = Color(0xFF1F2925),
-    surfaceContainerHighest = Color(0xFF27322D), outline = Color(0xFF6F7D75), outlineVariant = Color(0xFF2B3631),
-    error = Color(0xFFFF9C8A), onError = Color(0xFF4A0D04),
+    primary = Color(0xFFFF9D52), onPrimary = Color(0xFF3A1700),
+    primaryContainer = Color(0xFF56290B), onPrimaryContainer = Color(0xFFFFDCC4),
+    secondaryContainer = Color(0xFF40302A), onSecondaryContainer = Color(0xFFF6E3D9),
+    tertiary = Color(0xFFF4842D), onTertiary = Color(0xFF2B1000),
+    background = Color(0xFF141211), onBackground = Color(0xFFEFEAE7),
+    surface = Color(0xFF141211), onSurface = Color(0xFFEFEAE7),
+    surfaceVariant = Color(0xFF322D2A), onSurfaceVariant = Color(0xFFB0A7A1),
+    surfaceContainerLowest = Color(0xFF0E0C0B), surfaceContainerLow = Color(0xFF1B1817),
+    surfaceContainer = Color(0xFF211D1B), surfaceContainerHigh = Color(0xFF2A2523),
+    surfaceContainerHighest = Color(0xFF352F2C), outline = Color(0xFF857A74), outlineVariant = Color(0xFF3B3431),
+    error = Color(0xFFFFA4A4), onError = Color(0xFF4A0808),
 )
 
 private val Day = lightColorScheme(
-    primary = Color(0xFF2B5B43), onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDCEB8A), onPrimaryContainer = Color(0xFF1E2A08),
-    secondaryContainer = Color(0xFFDFE8DC), onSecondaryContainer = Color(0xFF1D2A22),
-    background = Color(0xFFF4F7F1), onBackground = Color(0xFF16201B),
-    surface = Color(0xFFF4F7F1), onSurface = Color(0xFF16201B),
-    surfaceVariant = Color(0xFFE1E8DE), onSurfaceVariant = Color(0xFF57655D),
-    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFAFCF8),
-    surfaceContainer = Color(0xFFECF1E9), surfaceContainerHigh = Color(0xFFE5EBE2),
-    surfaceContainerHighest = Color(0xFFDDE5DA), outline = Color(0xFF7B8981), outlineVariant = Color(0xFFD2DBCF),
-    error = Color(0xFFB3301B), onError = Color(0xFFFFFFFF),
+    primary = Color(0xFFBF4C06), onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFFDDC5), onPrimaryContainer = Color(0xFF4A1C00),
+    secondaryContainer = Color(0xFFFFE6D5), onSecondaryContainer = Color(0xFF4A2510),
+    tertiary = Color(0xFFEA6D14), onTertiary = Color(0xFFFFFFFF),
+    background = Color(0xFFFFFFFF), onBackground = Color(0xFF221D1A),
+    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF221D1A),
+    surfaceVariant = Color(0xFFEDE8E5), onSurfaceVariant = Color(0xFF685F5A),
+    surfaceContainerLowest = Color(0xFFFFFFFF), surfaceContainerLow = Color(0xFFFBF9F8),
+    surfaceContainer = Color(0xFFF6F3F1), surfaceContainerHigh = Color(0xFFF0ECE9),
+    surfaceContainerHighest = Color(0xFFE8E2DE), outline = Color(0xFF8C817B), outlineVariant = Color(0xFFDDD5D0),
+    error = Color(0xFFB3142B), onError = Color(0xFFFFFFFF),
 )
+
+/** The bar at the top and the status bar above it: orange by day, and dark with orange writing at night. */
+val barColor @Composable get() = if (isSystemInDarkTheme()) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.tertiary
+val onBarColor @Composable get() = if (isSystemInDarkTheme()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onTertiary
 
 @OptIn(ExperimentalTextApi::class)
 private fun family(res: Int) = FontFamily(

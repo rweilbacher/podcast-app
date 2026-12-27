@@ -17,7 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -69,11 +68,10 @@ fun SearchScreen(model: AppModel, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        IconButton(onBack, Modifier.padding(start = 8.dp, top = 4.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-        ScreenTitle("Find a show")
+        TopBar("Find a show", onBack)
         TextField(
             state.query, { model.search.value = state.copy(query = it, outcome = if (it.isBlank()) null else state.outcome) },
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp).focusRequester(field), singleLine = true, shape = CircleShape,
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp).focusRequester(field), singleLine = true, shape = CircleShape,
             placeholder = { Text("Show name or feed address", maxLines = 1) },
             leadingIcon = { Icon(Icons.Rounded.Search, null) },
             trailingIcon = {

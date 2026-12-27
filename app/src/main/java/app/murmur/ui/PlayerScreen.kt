@@ -210,11 +210,12 @@ private fun Scrubber(now: NowPlaying, onSeek: (Long) -> Unit) {
             contentDescription = "Position"
             stateDescription = "${clock(shown)} of ${clock(now.durationMs)}"
         },
-        thumb = { Box(Modifier.padding(2.dp).size(18.dp).background(MaterialTheme.colorScheme.primary, CircleShape)) },
+        thumb = { Box(Modifier.padding(2.dp).size(18.dp).background(MaterialTheme.colorScheme.tertiary, CircleShape)) },
         track = {
             SliderDefaults.Track(
                 it, Modifier.height(6.dp), thumbTrackGapSize = 0.dp, drawStopIndicator = null,
-                colors = SliderDefaults.colors(inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
+                colors = SliderDefaults.colors(
+                    activeTrackColor = MaterialTheme.colorScheme.tertiary, inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
             )
         },
     )

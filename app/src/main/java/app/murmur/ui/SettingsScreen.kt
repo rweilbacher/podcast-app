@@ -19,13 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -72,38 +69,38 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
         onPauseOrDispose {}
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-        IconButton(onBack, Modifier.padding(start = 8.dp, top = 4.dp)) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-        ScreenTitle("Settings")
+    Column(Modifier.fillMaxSize()) {
+        TopBar("Settings", onBack)
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+            Section("Playback")
+            Column(Modifier.padding(horizontal = 20.dp)) { SkipLengths(model) }
+            val headset by settings.headsetSkip.flow.collectAsStateWithLifecycle()
+            Toggle(
+                "Headset next and back skip in time", if (headset == HeadsetSkip.TIME) "Uses the lengths above" else "They change the episode",
+                headset == HeadsetSkip.TIME,
+            ) { settings.headsetSkip.value = if (it) HeadsetSkip.TIME else HeadsetSkip.EPISODE }
+            Toggle("Keep playing", "Start the next episode when one ends", settings.continuous)
+            Toggle("Shorten silence", "Skips the gaps in speech", settings.skipSilence)
 
-        Section("Playback")
-        Column(Modifier.padding(horizontal = 20.dp)) { SkipLengths(model) }
-        val headset by settings.headsetSkip.flow.collectAsStateWithLifecycle()
-        Toggle(
-            "Headset next and back skip in time", if (headset == HeadsetSkip.TIME) "Uses the lengths above" else "They change the episode",
-            headset == HeadsetSkip.TIME,
-        ) { settings.headsetSkip.value = if (it) HeadsetSkip.TIME else HeadsetSkip.EPISODE }
-        Toggle("Keep playing", "Start the next episode when one ends", settings.continuous)
-        Toggle("Shorten silence", "Skips the gaps in speech", settings.skipSilence)
+            Section("Background")
+            Action(
+                if (unrestricted) "Battery use is unrestricted" else "Let the app run without battery limits",
+                if (unrestricted) "Your headset can always wake the app"
+                else "Recommended. Some phones otherwise block the play button on your headset after a while",
+            ) {
+                val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
+                val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                runCatching { context.startActivity(if (unrestricted) list else request) }.onFailure { model.say("Your phone has no such setting.") }
+            }
 
-        Section("Background")
-        Action(
-            if (unrestricted) "Battery use is unrestricted" else "Let the app run without battery limits",
-            if (unrestricted) "Your headset can always wake the app"
-            else "Recommended. Some phones otherwise block the play button on your headset after a while",
-        ) {
-            val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
-            val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-            runCatching { context.startActivity(if (unrestricted) list else request) }.onFailure { model.say("Your phone has no such setting.") }
+            Section("Downloads")
+            Toggle("Only on Wi-Fi", "Downloads wait until you're on Wi-Fi", settings.wifiOnlyDownloads)
+            Toggle("Delete after playing", "Removes the download once you finish an episode", settings.deletePlayedDownloads)
+
+            Section("Subscriptions")
+            Action("Import", "From an OPML file or a Podcast Addict backup, which also brings over what you've played") { import.launch(arrayOf("*/*")) }
+            Action("Export", "Saves your shows as an OPML file") { export.launch("podcast-subscriptions.opml") }
         }
-
-        Section("Downloads")
-        Toggle("Only on Wi-Fi", "Downloads wait until you're on Wi-Fi", settings.wifiOnlyDownloads)
-        Toggle("Delete after playing", "Removes the download once you finish an episode", settings.deletePlayedDownloads)
-
-        Section("Subscriptions")
-        Action("Import", "From an OPML file or a Podcast Addict backup, which also brings over what you've played") { import.launch(arrayOf("*/*")) }
-        Action("Export", "Saves your shows as an OPML file") { export.launch("podcast-subscriptions.opml") }
     }
 }
 
@@ -126,7 +123,12 @@ private fun Toggle(title: String, text: String, on: Boolean, onChange: (Boolean)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Labels(title, text, Modifier.weight(1f).padding(end = 16.dp))
-        Switch(on, null)
+        Switch(
+            on, null,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = MaterialTheme.colorScheme.tertiary, checkedThumbColor = MaterialTheme.colorScheme.onTertiary,
+            ),
+        )
     }
 }
 

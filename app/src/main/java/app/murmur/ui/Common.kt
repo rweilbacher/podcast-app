@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +27,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -43,10 +45,12 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -99,9 +103,9 @@ fun DirectionSwitch(direction: Direction, onChange: (Direction) -> Unit, modifie
     ) {
         for (option in Direction.entries) {
             val on = option == direction
-            val fill by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else Color.Transparent, label = "fill")
+            val fill by animateColorAsState(if (on) MaterialTheme.colorScheme.tertiary else Color.Transparent, label = "fill")
             val ink by animateColorAsState(
-                if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, label = "ink",
+                if (on) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurfaceVariant, label = "ink",
             )
             Box(
                 Modifier.size(48.dp, 44.dp).clip(CircleShape).background(fill)
@@ -149,15 +153,15 @@ fun EpisodeButton(next: Boolean, target: EpisodeRow?, onPlay: (Long) -> Unit, mo
 @Composable
 fun PlayButton(playing: Boolean, buffering: Boolean, size: Dp, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primary)
+        modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.tertiary)
             .clickable(role = Role.Button, onClickLabel = if (playing) "Pause" else "Play", onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (buffering) CircularProgressIndicator(
-            Modifier.size(size * 0.5f), color = MaterialTheme.colorScheme.onPrimary, strokeWidth = 3.dp,
+            Modifier.size(size * 0.5f), color = MaterialTheme.colorScheme.onTertiary, strokeWidth = 3.dp,
         ) else Icon(
             if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play",
-            Modifier.size(size * 0.55f), tint = MaterialTheme.colorScheme.onPrimary,
+            Modifier.size(size * 0.55f), tint = MaterialTheme.colorScheme.onTertiary,
         )
     }
 }
@@ -243,14 +247,14 @@ fun EpisodeItem(
                 val playing = current && now.playing
                 Box(
                     Modifier.size(38.dp).clip(CircleShape).background(
-                        if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        if (current) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.surfaceContainerHighest,
                     ),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (playing) "Pause" else "Play",
                         Modifier.size(22.dp),
-                        tint = if (current) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        tint = if (current) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onSurface,
                     )
                 }
             }
@@ -280,19 +284,26 @@ fun ProgressLine(fraction: Float, modifier: Modifier = Modifier) {
     Box(modifier.height(3.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
         Box(
             Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(3.dp).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary),
+                .background(MaterialTheme.colorScheme.tertiary),
         )
     }
 }
 
+/** The coloured bar at the top of every screen. */
 @Composable
-fun ScreenTitle(title: String, modifier: Modifier = Modifier, actions: @Composable () -> Unit = {}) {
-    Row(
-        modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.displaySmall)
-        actions()
+fun TopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable () -> Unit = {}) {
+    CompositionLocalProvider(LocalContentColor provides onBarColor) {
+        Row(
+            Modifier.fillMaxWidth().background(barColor).heightIn(min = 60.dp).padding(start = if (onBack == null) 20.dp else 8.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            onBack?.let { IconButton(it) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") } }
+            Text(
+                title, Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else 4.dp), maxLines = 1,
+                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMedium,
+            )
+            actions()
+        }
     }
 }
 
