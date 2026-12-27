@@ -160,7 +160,6 @@ fun AppUi(model: AppModel) {
 private fun MiniPlayer(now: NowPlaying, model: AppModel) {
     val back by model.settings.skipBackSec.flow.collectAsStateWithLifecycle()
     val forward by model.settings.skipForwardSec.flow.collectAsStateWithLifecycle()
-    val direction by model.settings.direction.flow.collectAsStateWithLifecycle()
     val open = { model.playerOpen.value = true }
     Column(Modifier.clickable(onClickLabel = "Open player", onClick = open)) {
         ProgressLine(if (now.durationMs > 0) now.positionMs.toFloat() / now.durationMs else 0f, Modifier.fillMaxWidth())
@@ -189,10 +188,11 @@ private fun MiniPlayer(now: NowPlaying, model: AppModel) {
                     Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    EpisodeButton(false, now.previous, model.player::jumpTo)
                     SkipButton(back, false, model.player::skipBack, open, Modifier.size(48.dp))
                     PlayButton(now.playing, now.buffering, 46.dp, model.player::toggle)
                     SkipButton(forward, true, model.player::skipForward, open, Modifier.size(48.dp))
-                    DirectionSwitch(direction, { model.settings.direction.value = it })
+                    EpisodeButton(true, now.next, model.player::jumpTo)
                 }
             }
         }

@@ -17,7 +17,7 @@ existing app when it is signed with the same key. The folder is not in git. With
 - **Resuming from a headset.** Android moves a paused player out of the foreground after 10 minutes and may then stop the
   app. A later press on the play button goes to `ResumeReceiver`, which starts the service, and `onPlaybackResumption`
   loads the stored list, episode and position. This has no time limit while Murmur is the last app that played audio.
-- **Play direction.** Going up the list uses a reversed ExoPlayer shuffle order (`ReverseOrder.kt`), so preloading and
+- **Play direction.** Each show remembers its own; New and Downloads play downwards. Going up the list uses a reversed ExoPlayer shuffle order (`ReverseOrder.kt`), so preloading and
   next and previous keep working. `data/Queue.kt` has the list rules.
 - `playback/Streams.kt` makes streams seekable when a host doesn't state the length. `StreamTest.kt` plays from such hosts.
 - `net/Directory.kt` searches Apple, Podcast Index, fyyd and gpodder.net and folds duplicates by feed address.

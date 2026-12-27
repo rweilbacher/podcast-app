@@ -36,6 +36,8 @@ import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -129,6 +131,17 @@ fun SkipButton(seconds: Int, forward: Boolean, onClick: () -> Unit, onHold: () -
         Text(
             "$seconds", Modifier.padding(top = 4.dp), fontWeight = FontWeight.Bold,
             fontSize = if (seconds > 99) 10.sp else 12.sp, style = MaterialTheme.typography.labelMedium,
+        )
+    }
+}
+
+/** Goes to the episode before or after this one. Grey at the ends of the list. */
+@Composable
+fun EpisodeButton(next: Boolean, target: EpisodeRow?, onPlay: (Long) -> Unit, modifier: Modifier = Modifier) {
+    IconButton({ target?.let { onPlay(it.id) } }, modifier.size(48.dp), enabled = target != null) {
+        Icon(
+            if (next) Icons.Rounded.SkipNext else Icons.Rounded.SkipPrevious,
+            if (next) "Next episode" else "Previous episode", Modifier.size(30.dp),
         )
     }
 }

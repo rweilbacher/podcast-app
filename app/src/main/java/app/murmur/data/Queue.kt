@@ -6,17 +6,23 @@ object Queue {
     const val WINDOW = 150
 
     /**
-     * Builds the playing list from the list on screen. Played episodes are left out unless the listener picks a played
-     * one, which means they are listening again. Episodes added by hand to the old list stay next in line.
+     * Builds the playing list from the list on screen. Played episodes don't come up again, unless the listener picks a
+     * played one, which means they are listening again. Those already passed stay, for the button that goes back.
+     * Episodes added by hand to the old list stay next in line.
      */
     fun fromList(
-        shown: List<EpisodeRow>, startId: Long, old: List<QueueItem>, oldCurrent: Long, direction: Direction,
+        shown: List<EpisodeRow>, startId: Long, old: List<QueueItem>, oldCurrent: Long, oldDirection: Direction,
+        direction: Direction = oldDirection,
     ): List<QueueItem> {
-        val relisten = shown.firstOrNull { it.id == startId }?.played == true
-        val eligible = shown.filter { it.id == startId || relisten || !it.played }
+        val picked = shown.indexOfFirst { it.id == startId }
+        val relisten = shown.getOrNull(picked)?.played == true
+        val eligible = shown.filterIndexed { index, row ->
+            val passed = if (direction == Direction.DOWN) index <= picked else index >= picked
+            passed || relisten || !row.played
+        }
         val start = eligible.indexOfFirst { it.id == startId }
         val window = eligible.subList((start - WINDOW).coerceAtLeast(0), (start + WINDOW + 1).coerceAtMost(eligible.size))
-        val waiting = ahead(old, oldCurrent, direction).filter { it.added && it.episodeId != startId }
+        val waiting = ahead(old, oldCurrent, oldDirection).filter { it.added && it.episodeId != startId }
         val waitingIds = waiting.mapTo(HashSet()) { it.episodeId }
         val base = window.filter { it.id !in waitingIds }.map { QueueItem(it.id, 0) }
         return insertNext(base, startId, waiting, direction)
@@ -52,8 +58,27 @@ object Queue {
         return if (direction == Direction.DOWN) rest + new else listOf(new) + rest
     }
 
+    fun previousIndex(size: Int, current: Int, direction: Direction): Int? =
+        nextIndex(size, current, if (direction == Direction.DOWN) Direction.UP else Direction.DOWN)
+
     fun nextIndex(size: Int, current: Int, direction: Direction): Int? {
         val next = if (direction == Direction.DOWN) current + 1 else current - 1
         return next.takeIf { current in 0 until size && it in 0 until size }
     }
+}
+
+/** Names a playing list, so that later changes to the show reach it. */
+fun showSource(podcastId: Long, oldestFirst: Boolean, downloadsOnly: Boolean = false) =
+    "show:$podcastId:" + (if (oldestFirst) "asc" else "desc") + if (downloadsOnly) DOWNLOADS_ONLY else ""
+
+private const val DOWNLOADS_ONLY = ":downloads"
+
+fun isDownloadsOnly(source: String) = source.endsWith(DOWNLOADS_ONLY)
+
+/** Feeds go by date. Files go by name, because a folder is usually an audiobook or a course. */
+fun inOrder(newestFirst: List<EpisodeRow>, oldestFirst: Boolean): List<EpisodeRow> = when {
+    newestFirst.firstOrNull()?.local == true ->
+        newestFirst.sortedWith(compareBy(LocalFiles.naturalOrder) { it.title }).let { if (oldestFirst) it.reversed() else it }
+    oldestFirst -> newestFirst.reversed()
+    else -> newestFirst
 }

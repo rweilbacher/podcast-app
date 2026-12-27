@@ -24,12 +24,16 @@ class QueueTest {
         assertNull(Queue.nextIndex(5, 4, DOWN))
         assertNull(Queue.nextIndex(5, 0, UP))
         assertNull(Queue.nextIndex(5, -1, DOWN))
+        assertEquals(0, Queue.previousIndex(5, 1, DOWN))
+        assertEquals(2, Queue.previousIndex(5, 1, UP))
+        assertNull(Queue.previousIndex(5, 0, DOWN))
     }
 
-    @Test fun `played episodes are left out unless a played one is picked`() {
-        val shown = listOf(row(1), row(2, played = true), row(3), row(4, played = true))
-        assertEquals(listOf(1L, 3L), Queue.fromList(shown, 3, emptyList(), 0, DOWN).ids())
-        assertEquals(listOf(1L, 2L, 3L, 4L), Queue.fromList(shown, 2, emptyList(), 0, DOWN).ids())
+    @Test fun `played episodes don't come up again, but going back reaches them`() {
+        val shown = listOf(row(1), row(2, played = true), row(3), row(4, played = true), row(5))
+        assertEquals(listOf(1L, 2L, 3L, 5L), Queue.fromList(shown, 3, emptyList(), 0, DOWN).ids())
+        assertEquals(listOf(1L, 3L, 4L, 5L), Queue.fromList(shown, 3, emptyList(), 0, UP).ids())
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L), Queue.fromList(shown, 2, emptyList(), 0, DOWN).ids())
     }
 
     @Test fun `episodes added by hand survive a change of list and stay next`() {
@@ -38,6 +42,12 @@ class QueueTest {
         assertEquals(listOf(1L, 2L, 12L, 3L), Queue.fromList(shown, 2, old, 10, DOWN).ids())
         val above = listOf(QueueItem(12, 0, added = true)) + items(10)
         assertEquals(listOf(1L, 12L, 2L, 3L), Queue.fromList(shown, 2, above, 10, UP).ids())
+    }
+
+    @Test fun `turning around keeps episodes added by hand next`() {
+        val shown = listOf(row(1), row(2), row(3))
+        val old = items(1, 2) + QueueItem(12, 0, added = true) + items(3)
+        assertEquals(listOf(1L, 12L, 2L, 3L), Queue.fromList(shown, 2, old, 2, DOWN, UP).ids())
     }
 
     @Test fun `play next and play last follow the direction`() {

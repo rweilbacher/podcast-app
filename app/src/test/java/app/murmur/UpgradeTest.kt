@@ -180,12 +180,13 @@ class UpgradeTest {
             old.execSQL("INSERT INTO QueueItem VALUES (1, 0, 0)")
             old.version = 1
         }
-        val new = Room.databaseBuilder(app, MurmurDb::class.java, name).addMigrations(MurmurDb.MIGRATION_1_2).allowMainThreadQueries().build()
+        val new = Room.databaseBuilder(app, MurmurDb::class.java, name).addMigrations(MurmurDb.MIGRATION_1_2, MurmurDb.migration2to3(up = true)).allowMainThreadQueries().build()
         runBlocking {
             val row = new.queue().rows().single()
             assertEquals(listOf("One", 1234L, "/f", null), listOf(row.title, row.positionMs, row.filePath, row.number))
             val podcast: Podcast = new.podcasts().get(1)!!
             assertNull(podcast.etag)
+            assertTrue(podcast.playUp)
             assertTrue(podcast.refreshedAt in 1 until now)
             assertEquals(0, new.episodes().latest().first().size)
         }

@@ -33,7 +33,10 @@ data class Podcast(
     val refreshedAt: Long = 0,
     val etag: String? = null,
     val lastModified: String? = null,
+    /** Which way this show's list plays, as shown on its page. */
+    val playUp: Boolean = false,
 ) {
+    val direction get() = if (playUp) Direction.UP else Direction.DOWN
     val isLocal get() = feedUrl.startsWith("local:")
 }
 
@@ -151,6 +154,9 @@ interface PodcastDao {
 
     @Query("UPDATE Podcast SET oldestFirst = :oldestFirst WHERE id = :id")
     suspend fun setOldestFirst(id: Long, oldestFirst: Boolean)
+
+    @Query("UPDATE Podcast SET playUp = :up WHERE id = :id")
+    suspend fun setPlayUp(id: Long, up: Boolean)
 
     @Query("UPDATE Podcast SET autoDownload = :on WHERE id = :id")
     suspend fun setAutoDownload(id: Long, on: Boolean)
@@ -296,7 +302,7 @@ interface QueueDao {
     }
 }
 
-@Database(entities = [Podcast::class, Episode::class, QueueItem::class], version = 2, exportSchema = false)
+@Database(entities = [Podcast::class, Episode::class, QueueItem::class], version = 3, exportSchema = false)
 abstract class MurmurDb : RoomDatabase() {
     abstract fun podcasts(): PodcastDao
     abstract fun episodes(): EpisodeDao
@@ -312,6 +318,14 @@ abstract class MurmurDb : RoomDatabase() {
                 // The numbers come from the feeds, so every feed has to be read in full once more, and soon.
                 db.execSQL("UPDATE Podcast SET etag = NULL, lastModified = NULL")
                 db.execSQL("UPDATE Podcast SET refreshedAt = refreshedAt - 3600000 WHERE refreshedAt > 3600000")
+            }
+        }
+
+        /** The direction used to be one setting for the whole app. [up] is what it was, and every show starts with it. */
+        fun migration2to3(up: Boolean) = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Podcast ADD COLUMN playUp INTEGER NOT NULL DEFAULT 0")
+                if (up) db.execSQL("UPDATE Podcast SET playUp = 1")
             }
         }
     }

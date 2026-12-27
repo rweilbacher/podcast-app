@@ -3,7 +3,6 @@ package app.murmur.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -234,13 +233,10 @@ private fun EpisodeList(
 ) {
     val now by model.nowPlaying.collectAsStateWithLifecycle()
     val progress by Downloads.progress.collectAsStateWithLifecycle()
-    val direction by model.settings.direction.flow.collectAsStateWithLifecycle()
     val download = rememberDownloadAction(model)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            ScreenTitle(title) {
-                if (episodes.isNotEmpty()) DirectionSwitch(direction, { model.settings.direction.value = it }, Modifier.padding(end = 12.dp))
-            }
+            ScreenTitle(title) {}
             subtitle?.let {
                 Text(
                     it, Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodyMedium,

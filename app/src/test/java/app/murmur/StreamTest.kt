@@ -75,7 +75,10 @@ class StreamTest {
         run { untilState(Player.STATE_READY) }
     }
 
-    /** The fake clock sometimes stops while real network threads are at work, and goes on after a nudge. */
+    /**
+     * The fake clock sometimes stops while real network threads are at work, and mostly goes on after a nudge. In about one
+     * run in ten it stays stopped, whatever the app does, and the test for a dropped connection fails with "state 2".
+     */
     private fun run(until: TestPlayerRunHelper.PlayerRunResult.() -> Unit) {
         repeat(20) {
             try {

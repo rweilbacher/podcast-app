@@ -39,6 +39,7 @@ class Settings(context: Context) {
 
     val skipForwardSec = int("skipForward", 30)
     val skipBackSec = int("skipBack", 15)
+    /** Which way the current playing list runs. Set from the show when its list starts. */
     val direction = enum("direction", Direction.DOWN)
     val headsetSkip = enum("headsetSkip", HeadsetSkip.TIME)
     val speed = Setting(prefs.getFloat("speed", 1f)) { prefs.edit { putFloat("speed", it) } }

@@ -8,6 +8,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import app.murmur.data.Direction
 import app.murmur.data.EpisodeRow
 import app.murmur.data.Repository
 import app.murmur.data.Settings
@@ -115,14 +116,15 @@ class PlayerConnection(
     }
 
     /** Plays [episodeId] and makes [shown], the list it was picked from, the playing list. */
-    fun play(episodeId: Long, shown: List<EpisodeRow>, source: String) {
-        if (state.value.episodeId == episodeId) {
+    fun play(episodeId: Long, shown: List<EpisodeRow>, source: String, direction: Direction = Direction.DOWN) {
+        val loaded = state.value.episodeId == episodeId
+        if (loaded && (state.value.playing || settings.queueSource.value == source)) {
             toggle()
             return
         }
         scope.launch {
-            repo.setQueue(shown, episodeId, source)
-            load(episodeId)
+            repo.setQueue(shown, episodeId, source, direction)
+            if (loaded) toggle() else load(episodeId)
         }
     }
 
@@ -161,7 +163,6 @@ class PlayerConnection(
         it.seekTo(positionMs)
         publish()
     }
-    fun nextEpisode() = withPlayer { it.seekToNextMediaItem() }
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish()

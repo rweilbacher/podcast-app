@@ -76,7 +76,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.palette.graphics.Palette
 import app.murmur.data.Direction
 import app.murmur.data.EpisodeRow
-import app.murmur.data.Queue
 import app.murmur.data.Setting
 import app.murmur.playback.Sleep
 import app.murmur.playback.SleepTimer
@@ -166,12 +165,14 @@ fun PlayerScreen(now: NowPlaying, model: AppModel, snackbar: SnackbarHostState, 
                 Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                EpisodeButton(false, now.previous, model.player::jumpTo)
                 SkipButton(back, false, model.player::skipBack, { sheet = Sheet.SKIP })
                 PlayButton(now.playing, now.buffering, 80.dp, model.player::toggle)
                 SkipButton(forward, true, model.player::skipForward, { sheet = Sheet.SKIP })
+                EpisodeButton(true, now.next, model.player::jumpTo)
             }
             Spacer(Modifier.height(10.dp))
-            NextCard(now, model) { sheet = Sheet.LIST }
+            NextCard(now.next) { sheet = Sheet.LIST }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Tool(Icons.Rounded.Speed, speedLabel(speed), "Speed", speed != 1f) { sheet = Sheet.SPEED }
                 Tool(Icons.Rounded.Bedtime, sleepLabel(sleep), "Sleep timer", sleep != Sleep.Off) { sheet = Sheet.SLEEP }
@@ -224,22 +225,18 @@ private fun Scrubber(now: NowPlaying, onSeek: (Long) -> Unit) {
     }
 }
 
-/** Says what plays next and lets the listener turn around, so the effect of the arrows is visible at once. */
+/** Says what plays next, and opens the playing list. */
 @Composable
-private fun NextCard(now: NowPlaying, model: AppModel, onOpen: () -> Unit) {
-    val queue by model.queue.collectAsStateWithLifecycle()
-    val direction by model.settings.direction.flow.collectAsStateWithLifecycle()
-    val next = Queue.nextIndex(queue.size, queue.indexOfFirst { it.id == now.episode.id }, direction)?.let { queue[it] }
+private fun NextCard(next: EpisodeRow?, onOpen: () -> Unit) {
     Surface(onOpen, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)) {
         Row(Modifier.padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text("Next", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
-                    next?.title ?: if (direction == Direction.DOWN) "End of the list" else "Top of the list",
+                    next?.title ?: "End of the list",
                     style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            DirectionSwitch(direction, { model.settings.direction.value = it })
         }
     }
 }
@@ -288,11 +285,10 @@ private fun QueueSheet(now: NowPlaying, model: AppModel, onClose: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text("Playing list", style = MaterialTheme.typography.headlineSmall)
                 Text(
-                    if (direction == Direction.DOWN) "Going down" else "Going up", style = MaterialTheme.typography.bodySmall,
+                    if (direction == Direction.DOWN) "Plays from top to bottom" else "Plays from bottom to top", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            DirectionSwitch(direction, { model.settings.direction.value = it })
         }
         LazyColumn(Modifier.fillMaxWidth(), scroll) {
             items(list, key = { it.id }) { episode ->

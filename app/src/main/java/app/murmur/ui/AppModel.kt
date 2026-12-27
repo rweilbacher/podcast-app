@@ -6,10 +6,12 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.murmur.MurmurApp
+import app.murmur.data.Direction
 import app.murmur.data.DownloadState
 import app.murmur.data.EpisodeRow
 import app.murmur.data.LocalFiles
 import app.murmur.data.Podcast
+import app.murmur.data.Queue
 import app.murmur.data.Repository
 import app.murmur.download.Downloads
 import app.murmur.net.NotAFeedException
@@ -34,6 +36,8 @@ import java.io.IOException
 data class NowPlaying(
     val episode: EpisodeRow, val playing: Boolean, val buffering: Boolean, val positionMs: Long, val durationMs: Long,
     val error: String?,
+    /** The neighbours on the playing list, in the direction it plays. */
+    val previous: EpisodeRow?, val next: EpisodeRow?,
 )
 
 data class SearchState(
@@ -73,12 +77,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     val nowPlaying = combine(
         settings.currentEpisode.flow.flatMapLatest { repo.db.episodes().observe(it) }, player.state,
-    ) { episode, state ->
+        queue, settings.direction.flow,
+    ) { episode, state, list, direction ->
         episode?.let {
+            val at = list.indexOfFirst { row -> row.id == it.id }
             val live = state.episodeId == it.id
             NowPlaying(
                 it, live && state.playing, (live && state.buffering) || state.starting, if (live) state.positionMs else it.positionMs,
                 if (live && state.durationMs > 0) state.durationMs else it.durationMs, state.error.takeIf { live },
+                Queue.previousIndex(list.size, at, direction)?.let(list::get), Queue.nextIndex(list.size, at, direction)?.let(list::get),
             )
         }
     }.state(null)
@@ -198,13 +205,9 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     /** Picks an unfinished episode up again, in the playing list if it is there and else in its show. */
     fun carryOn(episode: EpisodeRow) = job {
-        if (player.state.value.episodeId != episode.id && storedQueue.first().any { it.id == episode.id }) {
-            player.jumpTo(episode.id)
-        } else {
-            val oldestFirst = repo.db.podcasts().get(episode.podcastId)?.oldestFirst == true
-            val shown = inOrder(repo.db.episodes().ofPodcast(episode.podcastId).first(), oldestFirst)
-            player.play(episode.id, shown, showSource(episode.podcastId, oldestFirst))
-        }
+        if (player.state.value.episodeId == episode.id) return@job player.toggle()
+        if (storedQueue.first().none { it.id == episode.id }) repo.queueShow(episode.podcastId, episode.id)
+        player.jumpTo(episode.id)
     }
 
     fun setPlayed(id: Long, played: Boolean) = job { repo.setPlayed(id, played) }
@@ -217,16 +220,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     fun playLast(id: Long) = job { repo.playLast(id); say("Added to the end of the list") }
     fun removeFromQueue(id: Long) = job { repo.removeFromQueue(id) }
     fun reorder(ids: List<Long>) = job { repo.reorderQueue(ids) }
-    fun setOldestFirst(id: Long, on: Boolean) = job { repo.db.podcasts().setOldestFirst(id, on) }
+    fun setOldestFirst(id: Long, on: Boolean) = job { repo.setOldestFirst(id, on) }
+    fun setDirection(id: Long, direction: Direction) = job { repo.setPlayUp(id, direction == Direction.UP) }
     fun setAutoDownload(id: Long, on: Boolean) = job { repo.db.podcasts().setAutoDownload(id, on) }
-}
-
-fun showSource(podcastId: Long, oldestFirst: Boolean) = "show:$podcastId:${if (oldestFirst) "asc" else "desc"}"
-
-/** Feeds go by date. Files go by name, because a folder is usually an audiobook or a course. */
-fun inOrder(newestFirst: List<EpisodeRow>, oldestFirst: Boolean): List<EpisodeRow> = when {
-    newestFirst.firstOrNull()?.local == true ->
-        newestFirst.sortedWith(compareBy(LocalFiles.naturalOrder) { it.title }).let { if (oldestFirst) it.reversed() else it }
-    oldestFirst -> newestFirst.reversed()
-    else -> newestFirst
 }

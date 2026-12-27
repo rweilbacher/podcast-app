@@ -30,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +44,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.murmur.data.Direction
 import app.murmur.data.EpisodeRow
 import app.murmur.data.Podcast
+import app.murmur.data.inOrder
+import app.murmur.data.showSource
 import app.murmur.download.Downloads
 
 private enum class Filter(val label: String) { ALL("All"), UNPLAYED("Unplayed"), DOWNLOADED("Downloaded") }
@@ -55,7 +56,6 @@ fun ShowScreen(model: AppModel, id: Long, onBack: () -> Unit, onNotes: (Long) ->
     val all = remember(id) { model.repo.db.episodes().ofPodcast(id) }.collectAsStateWithLifecycle(null).value
     val now by model.nowPlaying.collectAsStateWithLifecycle()
     val progress by Downloads.progress.collectAsStateWithLifecycle()
-    val direction by model.settings.direction.flow.collectAsStateWithLifecycle()
     val download = rememberDownloadAction(model)
     var filter by rememberSaveable { mutableStateOf(Filter.ALL) }
     val episodes = remember(all, filter, show.oldestFirst) {
@@ -86,14 +86,14 @@ fun ShowScreen(model: AppModel, id: Long, onBack: () -> Unit, onNotes: (Long) ->
             }
             Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    val down = direction == Direction.DOWN
+                    val down = show.direction == Direction.DOWN
                     Text(if (down) "Playing down the list" else "Playing up the list", style = MaterialTheme.typography.titleSmall)
                     if (!show.isLocal) Text(
                         if (down != show.oldestFirst) "Older episodes come next" else "Newer episodes come next",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                DirectionSwitch(direction, { model.settings.direction.value = it })
+                DirectionSwitch(show.direction, { model.setDirection(id, it) })
             }
         }
         if (all != null && episodes.isEmpty()) item {
@@ -105,7 +105,10 @@ fun ShowScreen(model: AppModel, id: Long, onBack: () -> Unit, onNotes: (Long) ->
         items(episodes, key = { it.id }) { episode ->
             EpisodeItem(
                 episode, now, progress[episode.id], false, { onNotes(episode.id) },
-                { model.player.play(episode.id, episodes, if (filter == Filter.DOWNLOADED) "" else showSource(id, show.oldestFirst)) },
+                {
+                    val source = showSource(id, show.oldestFirst, downloadsOnly = filter == Filter.DOWNLOADED)
+                    model.player.play(episode.id, episodes, source, show.direction)
+                },
                 { download(episode) }, { model.setNew(episode.id, it) },
             )
         }

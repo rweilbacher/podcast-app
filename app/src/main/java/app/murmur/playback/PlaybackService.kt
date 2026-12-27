@@ -167,6 +167,9 @@ class PlaybackService : MediaLibraryService() {
             CommandButton.Builder(CommandButton.ICON_NEXT).setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
                 .setDisplayName("Next episode").setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
                 .build(),
+            CommandButton.Builder(CommandButton.ICON_PREVIOUS).setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                .setDisplayName("Previous episode").setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                .build(),
         )
     }
 
@@ -267,12 +270,9 @@ class PlaybackService : MediaLibraryService() {
         writes.trySend { repo.db.episodes().savePosition(id, positionMs, now) }
     }
 
-    private fun finished(id: Long, leaving: Boolean) {
-        writes.trySend {
-            repo.setPlayed(id, true)
-            // Taking it off the list means that turning around doesn't play it again.
-            if (leaving) repo.removeFromQueue(id)
-        }
+    /** It stays on the list, so that the listener can go back to it. */
+    private fun finished(id: Long) {
+        writes.trySend { repo.setPlayed(id, true) }
     }
 
     private val listener = object : Player.Listener {
@@ -298,11 +298,11 @@ class PlaybackService : MediaLibraryService() {
                 return
             }
             when (reason) {
-                Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> finished(oldId, leaving = true)
+                Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> finished(oldId)
                 Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_REMOVE -> {
                     val duration = rows[oldId]?.durationMs ?: 0
                     // Skipping the closing credits counts as finishing.
-                    if (duration > 5 * 60_000 && old.positionMs > duration - 30_000) finished(oldId, leaving = true)
+                    if (duration > 5 * 60_000 && old.positionMs > duration - 30_000) finished(oldId)
                     else savePosition(oldId, old.positionMs)
                 }
             }
@@ -311,7 +311,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (playWhenReady) return
             if (reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
-                exo.currentMediaItem?.let { finished(it.episodeId(), leaving = false) }
+                exo.currentMediaItem?.let { finished(it.episodeId()) }
                 if (SleepTimer.state.value == Sleep.EndOfEpisode) SleepTimer.state.value = Sleep.Off
             } else {
                 savePosition()
@@ -327,7 +327,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlaybackStateChanged(state: Int) {
-            if (state == Player.STATE_ENDED) exo.currentMediaItem?.let { finished(it.episodeId(), leaving = false) }
+            if (state == Player.STATE_ENDED) exo.currentMediaItem?.let { finished(it.episodeId()) }
             if (state == Player.STATE_READY) {
                 val id = exo.currentMediaItem?.episodeId() ?: return
                 val duration = exo.duration
@@ -400,7 +400,7 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future {
             val id = mediaItems.getOrNull(startIndex.coerceAtLeast(0))?.episodeId() ?: 0
             val row = repo.db.episodes().row(id) ?: throw UnsupportedOperationException("Unknown episode")
-            repo.setQueue(repo.db.episodes().ofPodcast(row.podcastId).first(), id, "show:${row.podcastId}:desc")
+            repo.queueShow(row.podcastId, id)
             restore(id, resuming = false)!!
         }
 

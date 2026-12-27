@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -246,10 +247,40 @@ class Repository(
     // ---- Playing list ----
 
     /** Makes the list on screen the playing list. */
-    suspend fun setQueue(shown: List<EpisodeRow>, startId: Long, source: String) = queueLock.withLock {
+    suspend fun setQueue(shown: List<EpisodeRow>, startId: Long, source: String, direction: Direction) = queueLock.withLock {
         val old = db.queue().items()
-        db.queue().replace(Queue.fromList(shown, startId, old, settings.currentEpisode.value, settings.direction.value))
+        val list = Queue.fromList(shown, startId, old, settings.currentEpisode.value, settings.direction.value, direction)
+        db.queue().replace(list)
+        settings.direction.value = direction
         settings.queueSource.value = source
+    }
+
+    /** Makes a show's page the playing list, with the order and direction set there. */
+    suspend fun queueShow(podcastId: Long, startId: Long, downloadsOnly: Boolean = false) {
+        val show = db.podcasts().get(podcastId) ?: return
+        val shown = inOrder(db.episodes().ofPodcast(podcastId).first(), show.oldestFirst)
+            .filter { !downloadsOnly || it.downloaded || it.id == startId }
+        setQueue(shown, startId, showSource(podcastId, show.oldestFirst, downloadsOnly), show.direction)
+    }
+
+    suspend fun setPlayUp(podcastId: Long, up: Boolean) {
+        db.podcasts().setPlayUp(podcastId, up)
+        requeue(podcastId)
+    }
+
+    suspend fun setOldestFirst(podcastId: Long, on: Boolean) {
+        db.podcasts().setOldestFirst(podcastId, on)
+        requeue(podcastId)
+    }
+
+    /** Turning a show around while it plays also turns around what comes next. */
+    private suspend fun requeue(podcastId: Long) {
+        val source = settings.queueSource.value
+        if (!source.startsWith("show:$podcastId:")) return
+        val current = db.episodes().row(settings.currentEpisode.value) ?: return
+        // An episode added by hand from another show is playing. The show's list follows after it as it was.
+        if (current.podcastId != podcastId) return
+        queueShow(podcastId, current.id, isDownloadsOnly(source))
     }
 
     suspend fun playNext(episodeId: Long) = editQueue { items, current ->

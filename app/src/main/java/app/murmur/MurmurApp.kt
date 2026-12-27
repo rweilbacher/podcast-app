@@ -2,6 +2,7 @@ package app.murmur
 
 import android.app.Application
 import androidx.room.Room
+import app.murmur.data.Direction
 import app.murmur.data.MurmurDb
 import app.murmur.data.Repository
 import app.murmur.data.Settings
@@ -27,7 +28,10 @@ class MurmurApp : Application(), SingletonImageLoader.Factory {
             }
             .build()
     }
-    val db: MurmurDb by lazy { Room.databaseBuilder(this, MurmurDb::class.java, "murmur.db").addMigrations(MurmurDb.MIGRATION_1_2).build() }
+    val db: MurmurDb by lazy {
+        Room.databaseBuilder(this, MurmurDb::class.java, "murmur.db")
+            .addMigrations(MurmurDb.MIGRATION_1_2, MurmurDb.migration2to3(settings.direction.value == Direction.UP)).build()
+    }
     val settings: Settings by lazy { Settings(this) }
     val directory: Directory by lazy { Directory(http) }
     val repo: Repository by lazy { Repository(this, db, http, directory, settings) }
@@ -45,5 +49,5 @@ class MurmurApp : Application(), SingletonImageLoader.Factory {
 }
 
 object BuildInfo {
-    const val VERSION = "0.3.2"
+    const val VERSION = "0.4.0"
 }
