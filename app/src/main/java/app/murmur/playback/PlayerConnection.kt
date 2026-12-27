@@ -27,26 +27,57 @@ data class PlayerState(
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val error: String? = null,
+    /** A tap is waiting for the service. */
+    val starting: Boolean = false,
 )
 
-/** The screen's link to the playback service. Connected only while the app is visible. */
+/**
+ * The screen's link to the playback service. Connected only while the app is visible. Connecting takes a moment, longer
+ * when Android has stopped the service meanwhile, so what the listener taps until then is kept and carried out.
+ */
 class PlayerConnection(
     private val context: Context, private val scope: CoroutineScope, private val repo: Repository,
     private val settings: Settings,
 ) {
     private var future: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
+    private var visible = false
+    private var waiting = ArrayList<(MediaController) -> Unit>()
     private val mutable = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = mutable.asStateFlow()
 
     fun connect() {
+        visible = true
+        if (future == null) open()
+    }
+
+    private fun open() {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val pending = MediaController.Builder(context, token).buildAsync()
+        val pending = MediaController.Builder(context, token).setListener(object : MediaController.Listener {
+            override fun onDisconnected(controller: MediaController) {
+                if (this@PlayerConnection.controller !== controller) return
+                close()
+                if (visible) open()
+            }
+        }).buildAsync()
         future = pending
         pending.addListener({
             if (future !== pending || pending.isCancelled) return@addListener
-            controller = runCatching { pending.get() }.getOrNull()?.also { it.addListener(listener) }
+            val connected = runCatching { pending.get() }.getOrNull()
+            if (connected == null) {
+                // The next tap tries again.
+                future = null
+                waiting.clear()
+                mutable.value = mutable.value.copy(starting = false)
+                return@addListener
+            }
+            controller = connected
+            connected.addListener(listener)
+            val actions = waiting
+            waiting = ArrayList()
+            actions.forEach { it(connected) }
             publish()
+            if (!visible) closeSoon()
         }, ContextCompat.getMainExecutor(context))
         scope.launch {
             while (future === pending) {
@@ -57,9 +88,30 @@ class PlayerConnection(
     }
 
     fun disconnect() {
+        visible = false
+        // Someone who taps play and pockets the phone at once still wants to hear something.
+        if (waiting.isEmpty()) close()
+    }
+
+    /** Leaves the service time to start playing, which then keeps it alive. */
+    private fun closeSoon() = scope.launch {
+        delay(5_000)
+        if (!visible) close()
+    }
+
+    private fun close() {
         future?.let(MediaController::releaseFuture)
         future = null
         controller = null
+    }
+
+    private fun withPlayer(action: (MediaController) -> Unit) {
+        val connected = controller?.takeIf { it.isConnected }
+        if (connected != null) return action(connected)
+        waiting += action
+        mutable.value = mutable.value.copy(starting = true)
+        if (controller != null) close()
+        if (future == null) open()
     }
 
     /** Plays [episodeId] and makes [shown], the list it was picked from, the playing list. */
@@ -77,31 +129,39 @@ class PlayerConnection(
     /** Jumps to an episode that is already in the playing list. */
     fun jumpTo(episodeId: Long) = load(episodeId)
 
-    private fun load(episodeId: Long) {
-        controller?.sendCustomCommand(PlaybackService.LOAD, Bundle().apply { putLong(PlaybackService.EPISODE, episodeId) })
+    private fun load(episodeId: Long) = withPlayer {
+        it.sendCustomCommand(PlaybackService.LOAD, Bundle().apply { putLong(PlaybackService.EPISODE, episodeId) })
     }
 
     fun toggle() {
-        val c = controller ?: return
+        val c = controller?.takeIf { it.isConnected }
         when {
+            // The button shows play until the connection is there, and a second tap means the same as the first.
+            c == null -> if (!state.value.starting) withPlayer(::start)
             c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING) -> c.pause()
-            // With nothing loaded, the service restores the last episode.
-            c.mediaItemCount == 0 -> if (settings.currentEpisode.value > 0) c.play()
-            else -> {
-                if (c.playbackState == Player.STATE_IDLE) c.prepare()
-                if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition()
-                c.play()
-            }
+            else -> start(c)
         }
     }
 
-    fun skipBack() = controller?.seekBack() ?: Unit
-    fun skipForward() = controller?.seekForward() ?: Unit
-    fun seekTo(positionMs: Long) {
-        controller?.seekTo(positionMs)
+    private fun start(c: MediaController) {
+        if (c.isPlaying) return
+        if (c.mediaItemCount == 0) {
+            // With nothing loaded, the service restores the last episode.
+            if (settings.currentEpisode.value > 0) c.play()
+            return
+        }
+        if (c.playbackState == Player.STATE_IDLE) c.prepare()
+        if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition()
+        c.play()
+    }
+
+    fun skipBack() = withPlayer { it.seekBack() }
+    fun skipForward() = withPlayer { it.seekForward() }
+    fun seekTo(positionMs: Long) = withPlayer {
+        it.seekTo(positionMs)
         publish()
     }
-    fun nextEpisode() = controller?.seekToNextMediaItem() ?: Unit
+    fun nextEpisode() = withPlayer { it.seekToNextMediaItem() }
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish()

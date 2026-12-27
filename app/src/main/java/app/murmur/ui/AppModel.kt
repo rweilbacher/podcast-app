@@ -77,7 +77,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
         episode?.let {
             val live = state.episodeId == it.id
             NowPlaying(
-                it, live && state.playing, live && state.buffering, if (live) state.positionMs else it.positionMs,
+                it, live && state.playing, (live && state.buffering) || state.starting, if (live) state.positionMs else it.positionMs,
                 if (live && state.durationMs > 0) state.durationMs else it.durationMs, state.error.takeIf { live },
             )
         }
