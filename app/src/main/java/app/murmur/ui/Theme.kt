@@ -24,10 +24,10 @@ import app.murmur.R
  * areas with something white on it, such as the bar at the top and the play button.
  */
 private val Night = darkColorScheme(
-    primary = Color(0xFFFF9D52), onPrimary = Color(0xFF3A1700),
-    primaryContainer = Color(0xFF56290B), onPrimaryContainer = Color(0xFFFFDCC4),
+    primary = Color(0xFFFF9360), onPrimary = Color(0xFF3A1700),
+    primaryContainer = Color(0xFF5A2510), onPrimaryContainer = Color(0xFFFFDBCB),
     secondaryContainer = Color(0xFF40302A), onSecondaryContainer = Color(0xFFF6E3D9),
-    tertiary = Color(0xFFF4842D), onTertiary = Color(0xFF2B1000),
+    tertiary = Color(0xFFF0702A), onTertiary = Color(0xFF2B1000),
     background = Color(0xFF141211), onBackground = Color(0xFFEFEAE7),
     surface = Color(0xFF141211), onSurface = Color(0xFFEFEAE7),
     surfaceVariant = Color(0xFF322D2A), onSurfaceVariant = Color(0xFFB0A7A1),
@@ -38,10 +38,10 @@ private val Night = darkColorScheme(
 )
 
 private val Day = lightColorScheme(
-    primary = Color(0xFFBF4C06), onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFFDDC5), onPrimaryContainer = Color(0xFF4A1C00),
-    secondaryContainer = Color(0xFFFFE6D5), onSecondaryContainer = Color(0xFF4A2510),
-    tertiary = Color(0xFFEA6D14), onTertiary = Color(0xFFFFFFFF),
+    primary = Color(0xFFB84209), onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFFFDACA), onPrimaryContainer = Color(0xFF4A1C00),
+    secondaryContainer = Color(0xFFFFE4D8), onSecondaryContainer = Color(0xFF4A2510),
+    tertiary = Color(0xFFE0570F), onTertiary = Color(0xFFFFFFFF),
     background = Color(0xFFFFFFFF), onBackground = Color(0xFF221D1A),
     surface = Color(0xFFFFFFFF), onSurface = Color(0xFF221D1A),
     surfaceVariant = Color(0xFFEDE8E5), onSurfaceVariant = Color(0xFF685F5A),
