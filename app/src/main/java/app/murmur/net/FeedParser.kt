@@ -205,7 +205,7 @@ object Opml {
 
     fun write(feeds: List<Pair<String, String>>): String = buildString {
         append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<opml version=\"2.0\">\n")
-        append("<head><title>Murmur subscriptions</title></head>\n<body>\n")
+        append("<head><title>Podcast subscriptions</title></head>\n<body>\n")
         for ((url, title) in feeds) {
             append("<outline type=\"rss\" text=\"${esc(title)}\" title=\"${esc(title)}\" xmlUrl=\"${esc(url)}\"/>\n")
         }

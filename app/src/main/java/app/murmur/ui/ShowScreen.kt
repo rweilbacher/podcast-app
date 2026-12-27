@@ -138,7 +138,7 @@ private fun Header(model: AppModel, show: Podcast, episodes: List<EpisodeRow>, o
                         )
                     }
                     if (show.subscribed) DropdownMenuItem(
-                        { Text(if (show.isLocal) "Remove from Murmur" else "Unsubscribe") },
+                        { Text(if (show.isLocal) "Remove from the app" else "Unsubscribe") },
                         {
                             menu = false
                             model.setSubscribed(show, false)

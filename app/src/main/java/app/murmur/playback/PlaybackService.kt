@@ -412,7 +412,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onGetLibraryRoot(
             session: MediaLibrarySession, browser: MediaSession.ControllerInfo, params: LibraryParams?,
-        ) = Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, "Murmur"), params))
+        ) = Futures.immediateFuture(LibraryResult.ofItem(folder(ROOT, getString(R.string.app_name)), params))
 
         override fun onGetItem(
             session: MediaLibrarySession, browser: MediaSession.ControllerInfo, mediaId: String,

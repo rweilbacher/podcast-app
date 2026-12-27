@@ -1,4 +1,6 @@
-# Murmur
+# Podcasts
+
+The app was called Murmur until 0.4, and the code still says so. The package name has to stay, or updates stop working.
 
 A small Android podcast app. Kotlin, Jetpack Compose, Media3, Room and WorkManager. Android 8 and later.
 

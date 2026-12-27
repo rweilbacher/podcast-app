@@ -88,8 +88,8 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
 
         Section("Background")
         Action(
-            if (unrestricted) "Battery use is unrestricted" else "Let Murmur run without battery limits",
-            if (unrestricted) "Your headset can always wake Murmur"
+            if (unrestricted) "Battery use is unrestricted" else "Let the app run without battery limits",
+            if (unrestricted) "Your headset can always wake the app"
             else "Recommended. Some phones otherwise block the play button on your headset after a while",
         ) {
             val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
@@ -103,7 +103,7 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
 
         Section("Subscriptions")
         Action("Import", "From an OPML file or a Podcast Addict backup, which also brings over what you've played") { import.launch(arrayOf("*/*")) }
-        Action("Export", "Saves your shows as an OPML file") { export.launch("murmur-subscriptions.opml") }
+        Action("Export", "Saves your shows as an OPML file") { export.launch("podcast-subscriptions.opml") }
     }
 }
 
