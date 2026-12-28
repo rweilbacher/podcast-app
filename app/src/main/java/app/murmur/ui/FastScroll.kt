@@ -45,7 +45,7 @@ private val HANDLE = 56.dp
 private const val STAY_MS = 2_000L
 
 /** How far from the edge the handle can be taken. The outermost part belongs to Android's gesture for going back. */
-private val REACH = 112.dp
+private val REACH = 88.dp
 
 /**
  * A handle at the right edge for getting far through a long list, with a bubble that says which episode is beside it.
@@ -94,7 +94,7 @@ fun FastScroll(scroll: LazyListState, episodes: List<EpisodeRow>, before: Int = 
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val top = at() * track
-                val near = down.position.y in top - 20.dp.toPx()..top + (HANDLE + 20.dp).toPx()
+                val near = down.position.y in top - 12.dp.toPx()..top + (HANDLE + 12.dp).toPx()
                 if (!visible || !near || down.position.x < size.width - REACH.toPx()) return@awaitEachGesture
                 var pulled = 0f
                 try {
