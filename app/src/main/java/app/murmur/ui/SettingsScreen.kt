@@ -76,6 +76,9 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("Settings", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+            // First, so that a notice about a new version leads straight to it.
+            Updates(model)
+
             Section("Colour")
             ColourPicker(model)
 
@@ -107,8 +110,6 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
             Section("Downloads")
             Toggle("Only on Wi-Fi", "Downloads wait until you're on Wi-Fi", settings.wifiOnlyDownloads)
             Toggle("Delete after playing", "Removes the download once you finish an episode", settings.deletePlayedDownloads)
-
-            Updates(model)
 
             Section("Subscriptions")
             Action("Import", "From an OPML file or a Podcast Addict backup, which also brings over what you've played") { import.launch(arrayOf("*/*")) }

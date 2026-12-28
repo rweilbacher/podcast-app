@@ -179,9 +179,7 @@ class PlayerConnection(
         c.play()
     }
 
-    fun pause() {
-        controller?.takeIf { it.isConnected }?.pause()
-    }
+    fun pause() = withPlayer { it.pause() }
 
     fun skipBack() = withPlayer { it.seekBack() }
     fun skipForward() = withPlayer { it.seekForward() }

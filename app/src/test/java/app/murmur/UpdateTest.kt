@@ -55,6 +55,10 @@ class UpdateTest {
         assertFalse(Updates.isNewer("0.9.0", "0.10.0"))
     }
 
+    /** Otherwise the app would install the same version again every night. */
+    @Test fun `the app knows its own version`() =
+        assertEquals(app.packageManager.getPackageInfo(app.packageName, 0).versionName, BuildInfo.VERSION)
+
     @Test fun `only a newer version counts`() = runBlocking {
         answer("0.9.0")
         assertNull(updates("0.9.0").newer())

@@ -37,3 +37,6 @@ The workflow needs two repository secrets: `SIGNING_KEY` (`signing/murmur.jks` i
 - `Episode.isNew` marks what came out after subscribing, or was added to New by hand. Database changes need a migration in `MurmurDb` and a test in
   `UpgradeTest.kt`.
 - `download/Downloads.kt` downloads with WorkManager. `data/LocalFiles.kt` adds files and folders from the phone.
+- `update/Updates.kt` compares the newest GitHub release with the app, checks the download against GitHub's SHA-256 and hands
+  it to Android's installer. `UpdateWork.kt` does so every night when nothing is playing. Android asks before installing when it
+  has a reason to, and then the app shows a notice. `BuildInfo.VERSION` must match `versionName`, or it updates forever.
