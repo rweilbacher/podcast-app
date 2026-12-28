@@ -19,6 +19,7 @@ import app.murmur.net.SearchOutcome
 import app.murmur.net.SearchResult
 import app.murmur.net.Source
 import app.murmur.playback.PlayerConnection
+import app.murmur.update.UpdateState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -52,6 +53,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private val app = application as MurmurApp
     val repo: Repository = app.repo
     val settings = app.settings
+    val updates = app.updates
     val player = PlayerConnection(app, viewModelScope, repo, settings)
 
     private val messageQueue = Channel<String>(Channel.BUFFERED)
@@ -59,6 +61,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     private val openShows = Channel<Long>(Channel.BUFFERED)
     /** Shows to navigate to, once their feed has loaded. */
     val showsToOpen = openShows.receiveAsFlow()
+    private val openSettings = Channel<Unit>(Channel.CONFLATED)
+    val settingsToOpen = openSettings.receiveAsFlow()
     val playerOpen = MutableStateFlow(false)
     val refreshing = MutableStateFlow(false)
     /** What a slow job is doing, shown over the content. */
@@ -94,6 +98,8 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }.state(null)
 
     init {
+        // Android stops the app to replace it. Pausing first keeps the exact place.
+        viewModelScope.launch { updates.state.collect { if (it is UpdateState.Installing) player.pause() } }
         // Opening the app after a while brings the library up to date without asking.
         viewModelScope.launch {
             repo.checkDownloads()
@@ -104,6 +110,12 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     fun say(message: String) {
         messageQueue.trySend(message)
+    }
+
+    /** The listener pressed the notice about a new version. The settings show how it goes. */
+    fun updateAsked() {
+        openSettings.trySend(Unit)
+        updates.now()
     }
 
     private fun job(label: String? = null, block: suspend () -> Unit) = viewModelScope.launch {

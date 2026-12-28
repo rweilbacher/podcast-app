@@ -89,6 +89,12 @@ fun AppUi(model: AppModel) {
             nav.navigate("show/$it") { launchSingleTop = true }
         }
     }
+    LaunchedEffect(Unit) {
+        model.settingsToOpen.collect {
+            model.playerOpen.value = false
+            nav.navigate("settings") { launchSingleTop = true }
+        }
+    }
     fun go(tab: Tab) {
         // The first tab lies under everything else, search and open shows included.
         if (tab == Tab.SHOWS) nav.popBackStack(tab.route, inclusive = false, saveState = true)

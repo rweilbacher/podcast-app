@@ -139,6 +139,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         PlaybackLog.add("Player destroyed at ${exo.currentPosition}")
+        active = false
         keepGoing.stop()
         savePosition()
         writes.close()
@@ -300,6 +301,10 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) {
+            active = player.playWhenReady && player.playbackState != Player.STATE_ENDED
+        }
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val id = mediaItem?.episodeId() ?: return
             settings.currentEpisode.value = id
@@ -479,6 +484,16 @@ class PlaybackService : MediaLibraryService() {
     ).build()
 
     companion object {
+        /** Whether the listener wants to hear something right now, even if it is still loading. */
+        @Volatile var active = false
+            private set(value) {
+                if (field && !value) lastActive = System.currentTimeMillis()
+                field = value
+            }
+        /** When that ended, or 0 if it hasn't since the app started. */
+        @Volatile var lastActive = 0L
+            private set
+
         const val EPISODE = "episode"
         /** Play was tapped in the app while the player was waiting for data. */
         val AGAIN = SessionCommand("app.murmur.AGAIN", Bundle.EMPTY)
