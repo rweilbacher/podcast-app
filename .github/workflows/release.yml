@@ -1,0 +1,93 @@
+# Publishes a release when main holds a versionName that has no release yet.
+# It builds the commit that set the version, so later commits wait for the next one.
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+
+env:
+  # The certificate every version is signed with. Android refuses an update signed with another one.
+  CERTIFICATE: 998340bd72ae444511a805fdbedaf20373b68991aa5ed9105f77fd10b5ea0245
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Find the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(sed -n 's/^ *versionName = "\([0-9.]*\)"$/\1/p' app/build.gradle.kts)
+          commit=$(git log -1 -G'versionName = ' --format=%H -- app/build.gradle.kts)
+          if [ -z "$name" ] || [ -z "$commit" ]; then
+            echo "::error::No versionName found in app/build.gradle.kts"
+            exit 1
+          fi
+          released=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -qxF "v$name" <<< "$released"; then
+            echo "Version $name is already released."
+            exit 0
+          fi
+          echo "Releasing $name from $commit"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        if: steps.version.outputs.name
+        env:
+          COMMIT: ${{ steps.version.outputs.commit }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEY" ] || [ -z "$SIGNING_PASSWORD" ]; then
+            echo "::error::Add the repository secrets SIGNING_KEY and SIGNING_PASSWORD, then run this again."
+            exit 1
+          fi
+          git checkout --quiet "$COMMIT"
+          mkdir -p signing
+          base64 -d <<< "$SIGNING_KEY" > signing/murmur.jks
+          printf 'storeFile=murmur.jks\nstorePassword=%s\nkeyAlias=murmur\n' "$SIGNING_PASSWORD" > signing/signing.properties
+          unset SIGNING_KEY SIGNING_PASSWORD
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          ./gradlew --no-daemon :app:assembleRelease
+          rm -r signing
+
+      - name: Check the signature
+        if: steps.version.outputs.name
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk | tee certs.txt
+          grep -q "certificate SHA-256 digest: $CERTIFICATE" certs.txt
+
+      - name: Publish
+        if: steps.version.outputs.name
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.version.outputs.name }}
+          COMMIT: ${{ steps.version.outputs.commit }}
+        run: |
+          apk="podcasts-$NAME.apk"
+          mv app/build/outputs/apk/release/app-release.apk "$apk"
+          {
+            git log -1 --format=%s "$COMMIT" | sed 's/^Version [0-9.]*: *//; s/^./\U&/'
+            echo
+            git log -1 --format=%b "$COMMIT" | sed '/^Co-Authored-By: /d; /^Claude-Session: /d'
+            echo "Needs Android 8 or later. Installs over earlier versions and keeps your shows and positions."
+          } > notes.md
+          git push origin "$COMMIT:refs/tags/v$NAME"
+          gh release create "v$NAME" "$apk" --verify-tag --title "Podcasts $NAME" --notes-file notes.md

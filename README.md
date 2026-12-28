@@ -12,6 +12,14 @@ A small Android podcast app. Kotlin, Jetpack Compose, Media3, Room and WorkManag
 Release builds are signed with `signing/murmur.jks`. Keep that folder: Android only installs an update over the
 existing app when it is signed with the same key. The folder is not in git. Without it the build produces an unsigned APK.
 
+## Release
+
+Raise `versionCode` and `versionName` in `app/build.gradle.kts` in a commit called `Version 1.2.3: what is new`. When that
+commit reaches `main`, `.github/workflows/release.yml` builds it, signs it and publishes it as a GitHub release. The commit
+message becomes the release notes. Commits after it wait for the next version.
+
+The workflow needs two repository secrets: `SIGNING_KEY` (`signing/murmur.jks` in base64) and `SIGNING_PASSWORD`.
+
 ## How it fits together
 
 - `playback/PlaybackService.kt` plays audio and owns the media session. The database is the truth for the playing list
