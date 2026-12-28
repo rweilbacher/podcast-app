@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -216,7 +217,7 @@ fun DownloadButton(episode: EpisodeRow, progress: Float?, onClick: () -> Unit, m
 @Composable
 fun EpisodeItem(
     episode: EpisodeRow, now: NowPlaying?, progress: Float?, showArtwork: Boolean, onOpen: () -> Unit, onPlay: () -> Unit,
-    onDownload: () -> Unit, onNew: (Boolean) -> Unit, onSave: (Boolean) -> Unit,
+    onDownload: () -> Unit, onNew: (Boolean) -> Unit, onSave: (Boolean) -> Unit, onPlayed: (Boolean) -> Unit,
 ) {
     val current = now?.episode?.id == episode.id
     val position = if (current) now.positionMs else episode.positionMs
@@ -275,6 +276,10 @@ fun EpisodeItem(
             DropdownMenuItem(
                 { Text(if (episode.isNew) "Remove from New" else "Add to New") }, { menu = false; onNew(!episode.isNew) },
                 leadingIcon = { Icon(Icons.Rounded.Inbox, null) },
+            )
+            DropdownMenuItem(
+                { Text(if (episode.played) "Mark unplayed" else "Mark played") }, { menu = false; onPlayed(!episode.played) },
+                leadingIcon = { Icon(if (episode.played) Icons.Rounded.RadioButtonUnchecked else Icons.Rounded.CheckCircle, null) },
             )
         }
     }

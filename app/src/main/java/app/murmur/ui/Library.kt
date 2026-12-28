@@ -264,7 +264,7 @@ private fun EpisodeList(
             EpisodeItem(
                 episode, now, progress[episode.id], true, { onNotes(episode.id) },
                 { model.player.play(episode.id, episodes, source) }, { download(episode) }, { model.setNew(episode.id, it) },
-                { model.setSaved(episode.id, it) },
+                { model.setSaved(episode.id, it) }, { model.setPlayed(episode.id, it) },
             )
         }
     }

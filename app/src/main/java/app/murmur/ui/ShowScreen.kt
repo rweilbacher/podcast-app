@@ -116,7 +116,7 @@ fun ShowScreen(model: AppModel, id: Long, onBack: () -> Unit, onNotes: (Long) ->
                         val source = showSource(id, show.oldestFirst, downloadsOnly = filter == Filter.DOWNLOADED)
                         model.player.play(episode.id, episodes, source, show.direction)
                     },
-                    { download(episode) }, { model.setNew(episode.id, it) }, { model.setSaved(episode.id, it) },
+                    { download(episode) }, { model.setNew(episode.id, it) }, { model.setSaved(episode.id, it) }, { model.setPlayed(episode.id, it) },
                 )
             }
         }
