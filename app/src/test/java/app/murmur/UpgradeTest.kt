@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import app.murmur.data.Direction
 import app.murmur.data.MurmurDb
 import app.murmur.data.Podcast
 import app.murmur.data.Repository
@@ -39,7 +40,8 @@ class UpgradeTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val db = Room.inMemoryDatabaseBuilder(app, MurmurDb::class.java).allowMainThreadQueries().build()
     private val http = OkHttpClient()
-    private val repo = Repository(app, db, http, Directory(http), Settings(app))
+    private val settings = Settings(app)
+    private val repo = Repository(app, db, http, Directory(http), settings)
     private val server = MockWebServer().apply { start() }
     private val day = 24 * 3600_000L
     private val now = System.currentTimeMillis()
@@ -127,6 +129,57 @@ class UpgradeTest {
         db.podcasts().deletePreviews(System.currentTimeMillis() + day)
         assertEquals(9, saved().size)
         assertNull(db.podcasts().get(second))
+    }
+
+    @Test fun `previous and next go by release whatever the direction`() = runBlocking {
+        serve(feed(*(1..5).map { it to "F$it" }.toTypedArray()))
+        val show = repo.open(server.url("/f").toString(), subscribe = true)
+        val ids = rows(show).associate { it.title to it.id }
+        // Settings outlive the other tests of this class.
+        suspend fun around() = repo.neighbours.first().let { it.previous?.title to it.next?.title }
+        settings.currentEpisode.value = ids.getValue("F3")
+        repo.setPlayed(ids.getValue("F4"), true)
+        for (up in listOf(false, true)) for (oldest in listOf(false, true)) {
+            repo.setPlayUp(show, up)
+            repo.setOldestFirst(show, oldest)
+            repo.queueShow(show, ids.getValue("F3"))
+            assertEquals("up $up, oldest first $oldest", "F4" to "F2", around())
+        }
+        settings.currentEpisode.value = ids.getValue("F1")
+        assertEquals("F2" to null, around())
+
+        // F4 has been played, so playing down leaves it out, but the button still gets there.
+        repo.setPlayUp(show, false)
+        repo.setOldestFirst(show, false)
+        settings.currentEpisode.value = ids.getValue("F3")
+        repo.queueShow(show, ids.getValue("F3"))
+        assertFalse(db.queue().rows().any { it.title == "F4" })
+        repo.ensureQueued(ids.getValue("F4"))
+        assertTrue(db.queue().rows().any { it.title == "F4" })
+
+        // In a list of many shows, next is the one below.
+        val mixed = listOf("F5", "F3", "F1").map { title -> rows(show).single { it.title == title } }
+        repo.setQueue(mixed, ids.getValue("F3"), "latest", Direction.DOWN)
+        assertEquals("F5" to "F1", around())
+    }
+
+    @Test fun `episodes leave Continue near the end, or when taken off until played again`() = runBlocking {
+        suspend fun continuing() = db.episodes().inProgress().first().map { it.title }
+        serve(feed(1 to "A", 2 to "B"))
+        val ids = rows(repo.open(server.url("/f").toString())).associate { it.title to it.id }
+        val (a, b) = ids.getValue("A") to ids.getValue("B")
+        ids.values.forEach { db.episodes().saveDuration(it, 3600_000) }
+        repo.left(a, 1800_000, now)
+        repo.left(b, 3500_000, now)
+        assertEquals(listOf("A"), continuing())
+        db.episodes().setAside(a)
+        assertEquals(emptyList<String>(), continuing())
+        // Leaving it where it was isn't playing it.
+        repo.left(a, 1800_000, now)
+        assertEquals(emptyList<String>(), continuing())
+        assertEquals(1800_000L, db.episodes().row(a)!!.positionMs)
+        db.episodes().savePosition(a, 1805_000, now)
+        assertEquals(listOf("A"), continuing())
     }
 
     @Test fun `counts episodes when the feed has no numbers`() = runBlocking {

@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,11 +25,14 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.FileOpen
@@ -58,7 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -152,22 +155,21 @@ private fun ContinueRow(episodes: List<EpisodeRow>, model: AppModel) {
     Column {
         Text("Continue", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(bottom = 10.dp))
         LazyRow(
-            // Scrolls edge to edge, past the padding of the grid around it.
-            Modifier.layout { measurable, constraints ->
-                val edge = 20.dp.roundToPx()
-                val row = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + 2 * edge))
-                layout(constraints.maxWidth, row.height) { row.place(-edge, 0) }
-            },
+            Modifier.edgeToEdge(20.dp),
             contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(episodes, key = { it.id }) { episode ->
                 val current = now?.episode?.id == episode.id
                 val position = if (current) now!!.positionMs else episode.positionMs
-                Surface(
-                    { model.carryOn(episode) }, Modifier.width(264.dp),
-                    shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                var menu by remember { mutableStateOf(false) }
+                Surface(Modifier.width(264.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Row(
+                        Modifier.combinedClickable(
+                            onClickLabel = "Play", onLongClickLabel = "More options", onLongClick = { menu = true },
+                            onClick = { model.carryOn(episode) },
+                        ).padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Artwork(episode.artworkUrl, episode.podcastTitle, Modifier.size(64.dp), 12.dp)
                         Column(Modifier.padding(start = 12.dp, end = 4.dp)) {
                             Text(
@@ -177,6 +179,16 @@ private fun ContinueRow(episodes: List<EpisodeRow>, model: AppModel) {
                             Spacer(Modifier.height(8.dp))
                             if (episode.durationMs > 0) ProgressLine(position.toFloat() / episode.durationMs, Modifier.fillMaxWidth())
                         }
+                    }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(
+                            { Text("Remove from Continue") }, { menu = false; model.setAside(episode.id) },
+                            leadingIcon = { Icon(Icons.Rounded.Close, null) },
+                        )
+                        DropdownMenuItem(
+                            { Text("Mark played") }, { menu = false; model.setPlayed(episode.id, true) },
+                            leadingIcon = { Icon(Icons.Rounded.CheckCircle, null) },
+                        )
                     }
                 }
             }
@@ -258,14 +270,18 @@ private fun EpisodeList(
     val now by model.nowPlaying.collectAsStateWithLifecycle()
     val progress by Downloads.progress.collectAsStateWithLifecycle()
     val download = rememberDownloadAction(model)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
-        if (episodes.isEmpty()) item { empty() }
-        items(episodes, key = { it.id }) { episode ->
-            EpisodeItem(
-                episode, now, progress[episode.id], true, { onNotes(episode.id) },
-                { model.player.play(episode.id, episodes, source) }, { download(episode) }, { model.setNew(episode.id, it) },
-                { model.setSaved(episode.id, it) }, { model.setPlayed(episode.id, it) },
-            )
+    val scroll = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), scroll, contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
+            if (episodes.isEmpty()) item { empty() }
+            items(episodes, key = { it.id }) { episode ->
+                EpisodeItem(
+                    episode, now, progress[episode.id], true, { onNotes(episode.id) },
+                    { model.player.play(episode.id, episodes, source) }, { download(episode) }, { model.setNew(episode.id, it) },
+                    { model.setSaved(episode.id, it) }, { model.setPlayed(episode.id, it) },
+                )
+            }
         }
+        FastScroll(scroll, episodes)
     }
 }

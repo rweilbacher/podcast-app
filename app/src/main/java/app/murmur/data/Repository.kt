@@ -14,6 +14,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -246,6 +253,42 @@ class Repository(
 
     // ---- Playing list ----
 
+    /**
+     * Where the buttons for the previous and the next episode lead. Within a show they go by release, next being the
+     * newer episode, whatever the sort order and the direction the list plays in. Elsewhere next is the one below.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val neighbours: Flow<Neighbours> = combine(settings.currentEpisode.flow, settings.queueSource.flow, ::Pair)
+        .flatMapLatest { (id, source) ->
+            val episode = db.episodes().row(id) ?: return@flatMapLatest flowOf(Neighbours())
+            val downloadsOnly = isDownloadsOnly(source)
+            when {
+                showOf(source) != episode.podcastId -> {
+                    // An episode added by hand may play amid a show's list, which is still walked by release.
+                    val show = showOf(source)?.let { db.podcasts().get(it) }
+                    val down = show == null || isOldestFirst(source) != show.isLocal
+                    db.queue().observe().map { around(it, id, down) }
+                }
+                episode.local -> db.episodes().ofPodcast(episode.podcastId).map { around(inOrder(it, oldestFirst = false), id, true) }
+                else -> combine(db.episodes().older(id, downloadsOnly), db.episodes().newer(id, downloadsOnly), ::Neighbours)
+            }
+        }.distinctUntilChanged()
+
+    private fun around(list: List<EpisodeRow>, id: Long, down: Boolean): Neighbours {
+        val at = list.indexOfFirst { it.id == id }
+        if (at < 0) return Neighbours()
+        val above = list.getOrNull(at - 1)
+        val below = list.getOrNull(at + 1)
+        return if (down) Neighbours(above, below) else Neighbours(below, above)
+    }
+
+    /** The buttons also reach episodes the playing list leaves out, such as played ones. The list is then built around them. */
+    suspend fun ensureQueued(episodeId: Long) {
+        if (db.queue().items().any { it.episodeId == episodeId }) return
+        val episode = db.episodes().row(episodeId) ?: return
+        queueShow(episode.podcastId, episodeId, isDownloadsOnly(settings.queueSource.value))
+    }
+
     /** Makes the list on screen the playing list. */
     suspend fun setQueue(shown: List<EpisodeRow>, startId: Long, source: String, direction: Direction) = queueLock.withLock {
         val old = db.queue().items()
@@ -325,6 +368,12 @@ class Repository(
         if (played && settings.deletePlayedDownloads.value) Downloads.delete(context, this, id)
     }
 
+    /** The listener went on to another episode. */
+    suspend fun left(id: Long, positionMs: Long, at: Long) {
+        val duration = db.episodes().row(id)?.durationMs ?: return
+        if (Queue.nearEnd(positionMs, duration)) setPlayed(id, true) else db.episodes().savePosition(id, positionMs, at)
+    }
+
     /** False when all places for bookmarks are taken. */
     suspend fun setSaved(id: Long, saved: Boolean): Boolean {
         if (saved) return db.episodes().save(id, System.currentTimeMillis(), MAX_SAVED) > 0
@@ -362,3 +411,5 @@ class Repository(
         }
     }
 }
+
+data class Neighbours(val previous: EpisodeRow? = null, val next: EpisodeRow? = null)

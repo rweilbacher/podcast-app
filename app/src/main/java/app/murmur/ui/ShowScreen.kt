@@ -75,50 +75,53 @@ fun ShowScreen(model: AppModel, id: Long, onBack: () -> Unit, onNotes: (Long) ->
 
     Column(Modifier.fillMaxSize()) {
         TopBar(if (named) show.title else "", onBack) { ShowMenu(model, show, all.orEmpty(), onBack) }
-        LazyColumn(Modifier.fillMaxSize(), scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
-            item { Header(model, show) }
-            item {
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    for (option in Filter.entries) {
-                        if (show.isLocal && option == Filter.DOWNLOADED) continue
-                        FilterChip(filter == option, { filter = option }, { Text(option.label) })
+        Box(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
+                item { Header(model, show) }
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        for (option in Filter.entries) {
+                            if (show.isLocal && option == Filter.DOWNLOADED) continue
+                            FilterChip(filter == option, { filter = option }, { Text(option.label) })
+                        }
+                        Spacer(Modifier.weight(1f))
+                        IconButton({ model.setOldestFirst(id, !show.oldestFirst) }) {
+                            Icon(Icons.Rounded.SwapVert, if (show.oldestFirst) "Sorted oldest first" else "Sorted newest first")
+                        }
                     }
-                    Spacer(Modifier.weight(1f))
-                    IconButton({ model.setOldestFirst(id, !show.oldestFirst) }) {
-                        Icon(Icons.Rounded.SwapVert, if (show.oldestFirst) "Sorted oldest first" else "Sorted newest first")
+                    Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            val down = show.direction == Direction.DOWN
+                            Text(if (down) "Playing down the list" else "Playing up the list", style = MaterialTheme.typography.titleSmall)
+                            if (!show.isLocal) Text(
+                                if (down != show.oldestFirst) "Older episodes come next" else "Newer episodes come next",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        DirectionSwitch(show.direction, { model.setDirection(id, it) })
                     }
                 }
-                Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        val down = show.direction == Direction.DOWN
-                        Text(if (down) "Playing down the list" else "Playing up the list", style = MaterialTheme.typography.titleSmall)
-                        if (!show.isLocal) Text(
-                            if (down != show.oldestFirst) "Older episodes come next" else "Newer episodes come next",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    DirectionSwitch(show.direction, { model.setDirection(id, it) })
+                if (all != null && episodes.isEmpty()) item {
+                    Text(
+                        if (all.isEmpty()) "This show has no episodes." else "No ${filter.label.lowercase()} episodes.",
+                        Modifier.padding(horizontal = 20.dp, vertical = 32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                items(episodes, key = { it.id }) { episode ->
+                    EpisodeItem(
+                        episode, now, progress[episode.id], false, { onNotes(episode.id) },
+                        {
+                            val source = showSource(id, show.oldestFirst, downloadsOnly = filter == Filter.DOWNLOADED)
+                            model.player.play(episode.id, episodes, source, show.direction)
+                        },
+                        { download(episode) }, { model.setNew(episode.id, it) }, { model.setSaved(episode.id, it) }, { model.setPlayed(episode.id, it) },
+                    )
                 }
             }
-            if (all != null && episodes.isEmpty()) item {
-                Text(
-                    if (all.isEmpty()) "This show has no episodes." else "No ${filter.label.lowercase()} episodes.",
-                    Modifier.padding(horizontal = 20.dp, vertical = 32.dp), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            items(episodes, key = { it.id }) { episode ->
-                EpisodeItem(
-                    episode, now, progress[episode.id], false, { onNotes(episode.id) },
-                    {
-                        val source = showSource(id, show.oldestFirst, downloadsOnly = filter == Filter.DOWNLOADED)
-                        model.player.play(episode.id, episodes, source, show.direction)
-                    },
-                    { download(episode) }, { model.setNew(episode.id, it) }, { model.setSaved(episode.id, it) }, { model.setPlayed(episode.id, it) },
-                )
-            }
+            FastScroll(scroll, episodes, before = 2)
         }
     }
 }

@@ -131,6 +131,14 @@ class PlayerConnection(
     /** Jumps to an episode that is already in the playing list. */
     fun jumpTo(episodeId: Long) = load(episodeId)
 
+    /** Goes to a neighbouring episode, which the playing list may have left out. */
+    fun stepTo(episodeId: Long) {
+        scope.launch {
+            repo.ensureQueued(episodeId)
+            load(episodeId)
+        }
+    }
+
     private fun load(episodeId: Long) = withPlayer {
         it.sendCustomCommand(PlaybackService.LOAD, Bundle().apply { putLong(PlaybackService.EPISODE, episodeId) })
     }

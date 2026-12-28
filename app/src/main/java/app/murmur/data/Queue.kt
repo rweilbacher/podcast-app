@@ -58,8 +58,9 @@ object Queue {
         return if (direction == Direction.DOWN) rest + new else listOf(new) + rest
     }
 
-    fun previousIndex(size: Int, current: Int, direction: Direction): Int? =
-        nextIndex(size, current, if (direction == Direction.DOWN) Direction.UP else Direction.DOWN)
+    /** Leaving an episode this close to its end counts as finishing it: 2 minutes, or less for a short one. */
+    fun nearEnd(positionMs: Long, durationMs: Long) =
+        durationMs > 0 && positionMs > durationMs - (durationMs / 5).coerceAtMost(2 * 60_000)
 
     fun nextIndex(size: Int, current: Int, direction: Direction): Int? {
         val next = if (direction == Direction.DOWN) current + 1 else current - 1
@@ -72,6 +73,11 @@ fun showSource(podcastId: Long, oldestFirst: Boolean, downloadsOnly: Boolean = f
     "show:$podcastId:" + (if (oldestFirst) "asc" else "desc") + if (downloadsOnly) DOWNLOADS_ONLY else ""
 
 private const val DOWNLOADS_ONLY = ":downloads"
+
+/** The show whose page the playing list [source] came from, or null for a list of many shows. */
+fun showOf(source: String): Long? = source.split(':').takeIf { it[0] == "show" }?.getOrNull(1)?.toLongOrNull()
+
+fun isOldestFirst(source: String) = source.split(':').getOrNull(2) == "asc"
 
 fun isDownloadsOnly(source: String) = source.endsWith(DOWNLOADS_ONLY)
 

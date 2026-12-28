@@ -8,7 +8,9 @@ import app.murmur.data.LocalFiles
 import app.murmur.data.Queue
 import app.murmur.data.QueueItem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class QueueTest {
@@ -24,9 +26,14 @@ class QueueTest {
         assertNull(Queue.nextIndex(5, 4, DOWN))
         assertNull(Queue.nextIndex(5, 0, UP))
         assertNull(Queue.nextIndex(5, -1, DOWN))
-        assertEquals(0, Queue.previousIndex(5, 1, DOWN))
-        assertEquals(2, Queue.previousIndex(5, 1, UP))
-        assertNull(Queue.previousIndex(5, 0, DOWN))
+    }
+
+    @Test fun `the last two minutes count as finished`() {
+        val minute = 60_000L
+        assertTrue(Queue.nearEnd(58 * minute + 1, 60 * minute))
+        assertFalse(Queue.nearEnd(58 * minute, 60 * minute))
+        assertFalse(Queue.nearEnd(2 * minute, 4 * minute))
+        assertFalse(Queue.nearEnd(5 * minute, 0))
     }
 
     @Test fun `played episodes don't come up again, but going back reaches them`() {

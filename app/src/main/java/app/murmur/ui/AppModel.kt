@@ -36,8 +36,10 @@ import java.io.IOException
 data class NowPlaying(
     val episode: EpisodeRow, val playing: Boolean, val buffering: Boolean, val positionMs: Long, val durationMs: Long,
     val error: String?,
-    /** The neighbours on the playing list, in the direction it plays. */
+    /** Where the buttons lead. */
     val previous: EpisodeRow?, val next: EpisodeRow?,
+    /** What plays by itself after this. */
+    val upNext: EpisodeRow?,
 )
 
 data class SearchState(
@@ -78,15 +80,15 @@ class AppModel(application: Application) : AndroidViewModel(application) {
 
     val nowPlaying = combine(
         settings.currentEpisode.flow.flatMapLatest { repo.db.episodes().observe(it) }, player.state,
-        queue, settings.direction.flow,
-    ) { episode, state, list, direction ->
+        combine(queue, settings.direction.flow, ::Pair), repo.neighbours,
+    ) { episode, state, (list, direction), neighbours ->
         episode?.let {
             val at = list.indexOfFirst { row -> row.id == it.id }
             val live = state.episodeId == it.id
             NowPlaying(
                 it, live && state.playing, (live && state.buffering) || state.starting, if (live) state.positionMs else it.positionMs,
                 if (live && state.durationMs > 0) state.durationMs else it.durationMs, state.error.takeIf { live },
-                Queue.previousIndex(list.size, at, direction)?.let(list::get), Queue.nextIndex(list.size, at, direction)?.let(list::get),
+                neighbours.previous, neighbours.next, Queue.nextIndex(list.size, at, direction)?.let(list::get),
             )
         }
     }.state(null)
@@ -212,6 +214,7 @@ class AppModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setPlayed(id: Long, played: Boolean) = job { repo.setPlayed(id, played) }
+    fun setAside(id: Long) = job { repo.db.episodes().setAside(id) }
     fun setNew(id: Long, isNew: Boolean) = job {
         repo.db.episodes().setNew(id, isNew)
         say(if (isNew) "Added to New" else "Removed from New")

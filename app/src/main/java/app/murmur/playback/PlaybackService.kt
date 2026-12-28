@@ -77,7 +77,7 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         exo.addListener(listener)
-        player = SessionPlayer(exo, settings)
+        player = SessionPlayer(exo, settings, ::step)
 
         session = MediaLibrarySession.Builder(this, player, callback)
             .setBitmapLoader(ArtworkLoader(this, scope))
@@ -96,6 +96,7 @@ class PlaybackService : MediaLibraryService() {
         CoroutineScope(Dispatchers.IO).launch { for (write in writes) runCatching { write() } }
         scope.launch { repo.db.queue().observe().collect(::follow) }
         scope.launch { resume(play = false) }
+        scope.launch { repo.neighbours.collect { player.neighbours = it } }
         scope.launch { settings.speed.flow.collect { exo.setPlaybackSpeed(it) } }
         scope.launch { settings.skipSilence.flow.collect { exo.skipSilenceEnabled = it } }
         scope.launch {
@@ -226,12 +227,26 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private suspend fun load(episodeId: Long) {
+    /** Goes to the previous or next episode, and stays paused if it was. */
+    private fun step(episodeId: Long) {
+        val index = (0 until exo.mediaItemCount).firstOrNull { exo.getMediaItemAt(it).episodeId() == episodeId }
+        if (index != null) {
+            exo.seekToDefaultPosition(index)
+            return
+        }
+        val play = exo.playWhenReady
+        scope.launch {
+            repo.ensureQueued(episodeId)
+            load(episodeId, play)
+        }
+    }
+
+    private suspend fun load(episodeId: Long, play: Boolean = true) {
         savePosition()
         val start = restore(episodeId, resuming = false) ?: return
         exo.setMediaItems(start.mediaItems, start.startIndex, start.startPositionMs)
         exo.prepare()
-        exo.play()
+        if (play) exo.play()
     }
 
     /** Applies edits to the stored list around the current episode, which keeps playing undisturbed. */
@@ -300,10 +315,8 @@ class PlaybackService : MediaLibraryService() {
             when (reason) {
                 Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> finished(oldId)
                 Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_REMOVE -> {
-                    val duration = rows[oldId]?.durationMs ?: 0
-                    // Skipping the closing credits counts as finishing.
-                    if (duration > 5 * 60_000 && old.positionMs > duration - 30_000) finished(oldId)
-                    else savePosition(oldId, old.positionMs)
+                    val now = System.currentTimeMillis()
+                    writes.trySend { repo.left(oldId, old.positionMs, now) }
                 }
             }
         }

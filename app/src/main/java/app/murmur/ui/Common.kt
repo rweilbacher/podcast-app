@@ -66,6 +66,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -95,6 +96,14 @@ fun Artwork(url: String?, title: String, modifier: Modifier = Modifier, corner: 
         )
         AsyncImage(url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
     }
+}
+
+/** Stretches content that scrolls sideways over the padding [edge] of whatever is around it. */
+fun Modifier.edgeToEdge(edge: Dp) = layout { measurable, constraints ->
+    val extra = edge.roundToPx()
+    val width = constraints.maxWidth + 2 * extra
+    val content = measurable.measure(constraints.copy(minWidth = constraints.minWidth.coerceAtMost(width), maxWidth = width))
+    layout(constraints.maxWidth, content.height) { content.place(-extra, 0) }
 }
 
 /** Two arrows, one lit: which way the list plays when an episode ends. */

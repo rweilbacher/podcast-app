@@ -80,18 +80,21 @@ fun EpisodeSheet(model: AppModel, id: Long, onShow: (Long) -> Unit, onClose: () 
                     if (!episode.local) AssistChip({ download(episode) }, { Text(downloadLabel(episode)) })
                     AssistChip({ model.setPlayed(id, !episode.played) }, { Text(if (episode.played) "Mark unplayed" else "Mark played") })
                 }
-                val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
-                val text = remember(notes, link) {
-                    // Plain-text notes keep their line breaks, which HTML would swallow.
-                    val html = if (tag.containsMatchIn(notes)) notes else notes.replace("\n", "<br>")
-                    AnnotatedString.fromHtml(html.replace(Regex("<img[^>]*>"), ""), link)
-                }
-                SelectionContainer {
-                    Text(text, Modifier.padding(top = 16.dp), style = MaterialTheme.typography.bodyLarge)
-                }
+                ShowNotes(notes, Modifier.padding(top = 16.dp))
             }
         }
     }
+}
+
+@Composable
+fun ShowNotes(notes: String, modifier: Modifier = Modifier) {
+    val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
+    val text = remember(notes, link) {
+        // Plain-text notes keep their line breaks, which HTML would swallow.
+        val html = if (tag.containsMatchIn(notes)) notes else notes.replace("\n", "<br>")
+        AnnotatedString.fromHtml(html.replace(Regex("<img[^>]*>"), ""), link)
+    }
+    SelectionContainer(modifier) { Text(text, style = MaterialTheme.typography.bodyLarge) }
 }
 
 private fun downloadLabel(episode: EpisodeRow) = when (episode.downloadState) {

@@ -34,6 +34,10 @@ fun date(ms: Long): String {
     return SimpleDateFormat(if (sameYear) "d MMM" else "d MMM yyyy", Locale.getDefault()).format(Date(ms))
 }
 
+/** `Aug 2024`. */
+fun month(ms: Long): String =
+    if (ms <= 0) "" else SimpleDateFormat("MMM yyyy", Locale.getDefault()).format(Date(ms))
+
 fun size(bytes: Long): String = when {
     bytes >= 1_000_000_000 -> String.format(Locale.getDefault(), "%.1f GB", bytes / 1e9)
     else -> "${(bytes / 1e6).toLong().coerceAtLeast(1)} MB"

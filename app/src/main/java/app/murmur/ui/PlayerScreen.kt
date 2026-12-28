@@ -27,9 +27,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Notes
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
@@ -53,6 +56,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -111,7 +115,7 @@ private fun artworkColor(url: String?): Color? {
 }
 
 @Composable
-fun PlayerScreen(now: NowPlaying, model: AppModel, snackbar: SnackbarHostState, onNotes: () -> Unit, onClose: () -> Unit) {
+fun PlayerScreen(now: NowPlaying, model: AppModel, snackbar: SnackbarHostState, onShow: (Long) -> Unit, onClose: () -> Unit) {
     val settings = model.settings
     val back by settings.skipBackSec.flow.collectAsStateWithLifecycle()
     val forward by settings.skipForwardSec.flow.collectAsStateWithLifecycle()
@@ -139,23 +143,31 @@ fun PlayerScreen(now: NowPlaying, model: AppModel, snackbar: SnackbarHostState, 
             Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClose, Modifier.offset(x = (-12).dp)) { Icon(Icons.Rounded.KeyboardArrowDown, "Close player", Modifier.size(30.dp)) }
-                Spacer(Modifier.weight(1f))
-                IconButton(onNotes, Modifier.offset(x = 12.dp)) { Icon(Icons.AutoMirrored.Rounded.Notes, "Show notes") }
+            IconButton(onClose, Modifier.align(Alignment.Start).padding(top = 4.dp).offset(x = (-12).dp)) {
+                Icon(Icons.Rounded.KeyboardArrowDown, "Close player", Modifier.size(30.dp))
             }
-            Box(Modifier.weight(1f).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-                Artwork(
-                    now.episode.artworkUrl, now.episode.podcastTitle,
-                    Modifier.widthIn(max = 360.dp).aspectRatio(1f, matchHeightConstraintsFirst = false).shadow(20.dp, MaterialTheme.shapes.large), 20.dp,
-                )
+            val pages = rememberPagerState { 2 }
+            HorizontalPager(pages, Modifier.weight(1f).edgeToEdge(24.dp)) { page ->
+                if (page == 0) Box(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
+                    Artwork(
+                        now.episode.artworkUrl, now.episode.podcastTitle,
+                        Modifier.widthIn(max = 360.dp).aspectRatio(1f, matchHeightConstraintsFirst = false).shadow(20.dp, MaterialTheme.shapes.large), 20.dp,
+                    )
+                } else key(now.episode.id) {
+                    val notes by produceState<String?>(null) { value = model.repo.db.episodes().notes(now.episode.id).orEmpty() }
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp)) {
+                        notes?.let { if (it.isBlank()) Text("This episode has no description.") else ShowNotes(it) }
+                    }
+                }
             }
+            PageDots(pages.currentPage, Modifier.padding(top = 4.dp, bottom = 14.dp))
             Text(
                 now.episode.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
             )
             Text(
-                now.error ?: listOfNotNull(now.episode.podcastTitle, now.episode.numberLabel()).joinToString("  ·  "), Modifier.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium,
+                now.error ?: listOfNotNull(now.episode.podcastTitle, now.episode.numberLabel()).joinToString("  ·  "),
+                Modifier.clickable(onClickLabel = "Open show") { onShow(now.episode.podcastId) }.padding(top = 5.dp), style = MaterialTheme.typography.bodyMedium,
                 color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             )
@@ -165,14 +177,14 @@ fun PlayerScreen(now: NowPlaying, model: AppModel, snackbar: SnackbarHostState, 
                 Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                EpisodeButton(false, now.previous, model.player::jumpTo)
+                EpisodeButton(false, now.previous, model.player::stepTo)
                 SkipButton(back, false, model.player::skipBack, { sheet = Sheet.SKIP })
                 PlayButton(now.playing, now.buffering, 80.dp, model.player::toggle)
                 SkipButton(forward, true, model.player::skipForward, { sheet = Sheet.SKIP })
-                EpisodeButton(true, now.next, model.player::jumpTo)
+                EpisodeButton(true, now.next, model.player::stepTo)
             }
             Spacer(Modifier.height(10.dp))
-            NextCard(now.next) { sheet = Sheet.LIST }
+            NextCard(now.upNext) { sheet = Sheet.LIST }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                 Tool(Icons.Rounded.Speed, speedLabel(speed), "Speed", speed != 1f) { sheet = Sheet.SPEED }
                 Tool(Icons.Rounded.Bedtime, sleepLabel(sleep), "Sleep timer", sleep != Sleep.Off) { sheet = Sheet.SLEEP }
@@ -187,6 +199,19 @@ fun PlayerScreen(now: NowPlaying, model: AppModel, snackbar: SnackbarHostState, 
         Sheet.SLEEP -> SleepSheet(sleep) { sheet = null }
         Sheet.SKIP -> SkipSheet(model) { sheet = null }
         null -> {}
+    }
+}
+
+/** Which of the two pages above is showing: the picture or the description. */
+@Composable
+private fun PageDots(selected: Int, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (page in 0..1) {
+            val color by animateColorAsState(
+                if (page == selected) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.24f), label = "dot",
+            )
+            Box(Modifier.size(8.dp).background(color, CircleShape))
+        }
     }
 }
 
@@ -232,7 +257,7 @@ private fun NextCard(next: EpisodeRow?, onOpen: () -> Unit) {
     Surface(onOpen, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)) {
         Row(Modifier.padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                Text("Next", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Plays next", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     next?.title ?: "End of the list",
                     style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,

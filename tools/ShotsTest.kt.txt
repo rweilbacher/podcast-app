@@ -36,7 +36,7 @@ class ShotsTest {
         runBlocking {
             for ((i, t) in listOf("No Such Thing As A Fish", "The Rest Is Science", "Lage der Nation", "Ologies").withIndex()) {
                 app.db.podcasts().insert(Podcast(i + 1L, "http://x/$i", t, "Some Author", "A weekly show about things that are interesting, funny and mostly true.", subscribed = true, refreshedAt = now))
-                app.db.episodes().insert((1..12).map { n -> Episode((i * 100 + n).toLong(), i + 1L, "g$n", listOf("Pumpkin Slippers", "Wading Through Hamsters", "A Jungle On The ISS")[n % 3], "", "http://x/$n.mp3", null, now - n * day, 3_400_000, positionMs = if (n == 2) 900_000 else 0, played = n in 4..6, lastPlayedAt = if (n == 2) now else 0, number = 100 - n, isNew = n < 3) })
+                app.db.episodes().insert((1..12).map { n -> Episode((i * 100 + n).toLong(), i + 1L, "g$n", listOf("Pumpkin Slippers", "Wading Through Hamsters", "A Jungle On The ISS")[n % 3], "<p>This week Dan, James, Anna and Andy talk about <b>slippers</b>.</p><p>Visit <a href=\"http://x\">the site</a> for more.</p>" + "<p>And some more words to fill the page with.</p>".repeat(14), "http://x/$n.mp3", null, now - n * day, 3_400_000, positionMs = if (n == 2) 900_000 else 0, played = n in 4..6, lastPlayedAt = if (n == 2) now else 0, number = 100 - n, isNew = n < 3) })
             }
             for (id in listOf(3L, 101L, 205L, 311L, 9L)) { app.repo.setSaved(id, true); Thread.sleep(3) }
             app.repo.setQueue(emptyList(), 0, "", Direction.DOWN)
@@ -47,8 +47,13 @@ class ShotsTest {
         fun shot(n: String) { settle(); val v = a.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); File("/tmp/shots/$name-$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) } }
         fun tap(x: Float, y: Float) { val d = a.resources.displayMetrics.density; val t = android.os.SystemClock.uptimeMillis()
             for (act in 0..1) a.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + act * 50, act, x * d, y * d, 0)); settle() }
+        fun drag(x: Float, y: Float, toX: Float, holdMs: Long = 0) { val d = a.resources.displayMetrics.density; val t = android.os.SystemClock.uptimeMillis()
+            fun send(act: Int, at: Long, px: Float) = a.window.decorView.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + at, act, px * d, y * d, 0))
+            send(0, 0, x); shadowOf(Looper.getMainLooper()).idleFor(holdMs, TimeUnit.MILLISECONDS)
+            if (toX != x) for (i in 1..10) { send(2, holdMs + i * 16L, x + (toX - x) * i / 10); shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.MILLISECONDS) }
+            send(1, holdMs + 180, toX); settle() }
         shot("shows"); tap(155f, 860f); shot("new"); tap(258f, 860f); shot("bookmarks"); tap(52f, 860f); tap(390f, 30f); shot("settings"); a.onBackPressedDispatcher.onBackPressed(); settle(); tap(70f, 270f); shot("show")
-        a.onBackPressedDispatcher.onBackPressed(); settle(); tap(200f, 753f); shot("player")
+        a.onBackPressedDispatcher.onBackPressed(); settle(); drag(150f, 160f, 150f, 900); shot("continue"); a.onBackPressedDispatcher.onBackPressed(); settle(); tap(200f, 753f); shot("player"); drag(330f, 300f, 60f); shot("notes")
     }
 }
 

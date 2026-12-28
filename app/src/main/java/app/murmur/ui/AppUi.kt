@@ -150,7 +150,12 @@ fun AppUi(model: AppModel) {
         AnimatedVisibility(playerOpen && now != null, enter = slideInVertically { it }, exit = slideOutVertically { it }) {
             BackHandler { model.playerOpen.value = false }
             // Keeps the last episode on screen while sliding away.
-            now?.let { PlayerScreen(it, model, snackbar, onNotes = { notesFor = it.episode.id }) { model.playerOpen.value = false } }
+            now?.let {
+                PlayerScreen(it, model, snackbar, onShow = { id ->
+                    model.playerOpen.value = false
+                    nav.navigate("show/$id") { launchSingleTop = true }
+                }) { model.playerOpen.value = false }
+            }
         }
 
         busy?.let { label ->
@@ -208,11 +213,11 @@ private fun MiniPlayer(now: NowPlaying, model: AppModel) {
                     Modifier.fillMaxWidth().padding(top = 3.dp), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    EpisodeButton(false, now.previous, model.player::jumpTo)
+                    EpisodeButton(false, now.previous, model.player::stepTo)
                     SkipButton(back, false, model.player::skipBack, open, Modifier.size(48.dp))
                     PlayButton(now.playing, now.buffering, 46.dp, model.player::toggle)
                     SkipButton(forward, true, model.player::skipForward, open, Modifier.size(48.dp))
-                    EpisodeButton(true, now.next, model.player::jumpTo)
+                    EpisodeButton(true, now.next, model.player::stepTo)
                 }
             }
         }

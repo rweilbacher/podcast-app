@@ -69,6 +69,8 @@ data class Episode(
     @ColumnInfo(defaultValue = "0") val isNew: Boolean = false,
     /** When the listener bookmarked it, 0 if they didn't. */
     @ColumnInfo(defaultValue = "0") val savedAt: Long = 0,
+    /** Taken off Continue by the listener. Playing it again brings it back. */
+    @ColumnInfo(defaultValue = "0") val setAside: Boolean = false,
 )
 
 /** One row of the playing list. [added] marks episodes the listener put there by hand. */
@@ -194,7 +196,7 @@ interface EpisodeDao {
     @Query("$ROW WHERE e.isNew = 1 ORDER BY e.publishedAt DESC LIMIT 300")
     fun latest(): Flow<List<EpisodeRow>>
 
-    @Query("$ROW WHERE e.played = 0 AND e.positionMs > 0 ORDER BY e.lastPlayedAt DESC LIMIT 20")
+    @Query("$ROW WHERE e.played = 0 AND e.positionMs > 0 AND e.setAside = 0 ORDER BY e.lastPlayedAt DESC LIMIT 20")
     fun inProgress(): Flow<List<EpisodeRow>>
 
     @Query("$ROW WHERE e.downloadState != 'NONE' ORDER BY e.publishedAt DESC")
@@ -202,6 +204,22 @@ interface EpisodeDao {
 
     @Query("$ROW WHERE e.savedAt > 0 ORDER BY e.savedAt")
     fun saved(): Flow<List<EpisodeRow>>
+
+    /** The episode of the show that came out right after this one. */
+    @Query(
+        """$ROW JOIN Episode o ON o.id = :id AND o.podcastId = e.podcastId
+           WHERE (e.publishedAt > o.publishedAt OR (e.publishedAt = o.publishedAt AND e.id < o.id))
+           AND (NOT :downloadsOnly OR e.downloadState = 'DONE') ORDER BY e.publishedAt ASC, e.id DESC LIMIT 1""",
+    )
+    fun newer(id: Long, downloadsOnly: Boolean): Flow<EpisodeRow?>
+
+    /** The episode of the show that came out right before this one. */
+    @Query(
+        """$ROW JOIN Episode o ON o.id = :id AND o.podcastId = e.podcastId
+           WHERE (e.publishedAt < o.publishedAt OR (e.publishedAt = o.publishedAt AND e.id > o.id))
+           AND (NOT :downloadsOnly OR e.downloadState = 'DONE') ORDER BY e.publishedAt DESC, e.id ASC LIMIT 1""",
+    )
+    fun older(id: Long, downloadsOnly: Boolean): Flow<EpisodeRow?>
 
     @Query("$ROW WHERE e.id = :id")
     fun observe(id: Long): Flow<EpisodeRow?>
@@ -260,8 +278,14 @@ interface EpisodeDao {
         publishedAt: Long, durationMs: Long, sizeBytes: Long, number: Int?, season: Int?, counted: Boolean,
     )
 
-    @Query("UPDATE Episode SET positionMs = :positionMs, lastPlayedAt = :now WHERE id = :id")
+    @Query(
+        """UPDATE Episode SET positionMs = :positionMs, lastPlayedAt = :now,
+           setAside = CASE WHEN positionMs = :positionMs THEN setAside ELSE 0 END WHERE id = :id""",
+    )
     suspend fun savePosition(id: Long, positionMs: Long, now: Long)
+
+    @Query("UPDATE Episode SET setAside = 1 WHERE id = :id")
+    suspend fun setAside(id: Long)
 
     @Query("UPDATE Episode SET durationMs = :durationMs WHERE id = :id")
     suspend fun saveDuration(id: Long, durationMs: Long)
@@ -346,9 +370,12 @@ abstract class MurmurDb : RoomDatabase() {
             }
         }
 
-        /** Bookmarks. */
+        /** Bookmarks, and taking episodes off Continue. */
         val MIGRATION_3_4 = object : Migration(3, 4) {
-            override fun migrate(db: SupportSQLiteDatabase) = db.execSQL("ALTER TABLE Episode ADD COLUMN savedAt INTEGER NOT NULL DEFAULT 0")
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Episode ADD COLUMN savedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE Episode ADD COLUMN setAside INTEGER NOT NULL DEFAULT 0")
+            }
         }
     }
 }
