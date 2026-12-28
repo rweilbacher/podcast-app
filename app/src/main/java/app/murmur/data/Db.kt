@@ -196,7 +196,16 @@ interface EpisodeDao {
     @Query("$ROW WHERE e.isNew = 1 ORDER BY e.publishedAt DESC LIMIT 300")
     fun latest(): Flow<List<EpisodeRow>>
 
-    @Query("$ROW WHERE e.played = 0 AND e.positionMs > 0 AND e.setAside = 0 ORDER BY e.lastPlayedAt DESC LIMIT 20")
+    /**
+     * One unfinished episode per show, the one heard last. Older ones keep their place and stay hidden, also when the
+     * listener takes that one off, because another one turning up instead isn't what they asked for.
+     */
+    @Query(
+        """$ROW WHERE e.played = 0 AND e.positionMs > 0 AND e.setAside = 0 AND NOT EXISTS
+           (SELECT 1 FROM Episode later WHERE later.podcastId = e.podcastId AND later.played = 0 AND later.positionMs > 0
+            AND (later.lastPlayedAt > e.lastPlayedAt OR (later.lastPlayedAt = e.lastPlayedAt AND later.id > e.id)))
+           ORDER BY e.lastPlayedAt DESC LIMIT 20""",
+    )
     fun inProgress(): Flow<List<EpisodeRow>>
 
     @Query("$ROW WHERE e.downloadState != 'NONE' ORDER BY e.publishedAt DESC")

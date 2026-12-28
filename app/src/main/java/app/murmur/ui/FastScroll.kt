@@ -4,9 +4,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -30,33 +29,39 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.murmur.data.EpisodeRow
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val HANDLE = 56.dp
-private const val STAY_MS = 1_200L
+private const val STAY_MS = 2_000L
+
+/** How far from the edge the handle can be taken. The outermost part belongs to Android's gesture for going back. */
+private val REACH = 112.dp
 
 /**
  * A handle at the right edge for getting far through a long list, with a bubble that says which episode is beside it.
- * It only shows while the list moves. [before] counts the rows above the first episode.
+ * It only shows while the [list] moves. [before] counts the rows above the first episode.
  */
 @Composable
-fun FastScroll(scroll: LazyListState, episodes: List<EpisodeRow>, before: Int = 0) {
+fun FastScroll(scroll: LazyListState, episodes: List<EpisodeRow>, before: Int = 0, list: @Composable () -> Unit) {
     val long by remember(scroll) {
         derivedStateOf { scroll.layoutInfo.let { it.totalItemsCount > 4 * it.visibleItemsInfo.size.coerceAtLeast(6) } }
     }
-    if (!long) return
     var dragging by remember { mutableStateOf(false) }
     var visible by remember { mutableStateOf(false) }
     val moving = dragging || scroll.isScrollInProgress
     LaunchedEffect(moving) {
         if (!moving) delay(STAY_MS)
-        visible = moving
+        visible = moving && long
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -84,6 +89,36 @@ fun FastScroll(scroll: LazyListState, episodes: List<EpisodeRow>, before: Int = 
             else scroll.requestScrollToItem(target.toInt(), ((target - target.toInt()) * height).toInt())
         }
 
+        // The rows' own buttons lie under this area. They keep every touch that doesn't turn into pulling the handle.
+        val grab = Modifier.pointerInput(scroll) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val top = at() * track
+                val near = down.position.y in top - 20.dp.toPx()..top + (HANDLE + 20.dp).toPx()
+                if (!visible || !near || down.position.x < size.width - REACH.toPx()) return@awaitEachGesture
+                var pulled = 0f
+                try {
+                    while (true) {
+                        val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val by = change.positionChange().y
+                        pulled += by
+                        if (!dragging && abs(pulled) > viewConfiguration.touchSlop / 2) {
+                            dragged = scrolled
+                            dragging = true
+                        }
+                        if (dragging) {
+                            change.consume()
+                            drag(by)
+                        }
+                    }
+                } finally {
+                    dragging = false
+                }
+            }
+        }
+        Box(grab) { list() }
+
         AnimatedVisibility(
             visible, Modifier.align(Alignment.TopEnd).offset { IntOffset(0, (at() * track).roundToInt()) },
             enter = fadeIn(), exit = fadeOut(),
@@ -96,26 +131,11 @@ fun FastScroll(scroll: LazyListState, episodes: List<EpisodeRow>, before: Int = 
                     beside?.let { Bubble(it, Modifier.padding(end = 64.dp)) }
                 }
                 Box(
-                    // Wider than it looks, so that a thumb finds it.
-                    Modifier.size(32.dp, HANDLE).clearAndSetSemantics {}
-                        .draggable(
-                            rememberDraggableState { drag(it) }, Orientation.Vertical, startDragImmediately = true,
-                            onDragStarted = {
-                                dragged = scrolled
-                                dragging = true
-                            },
-                            onDragStopped = { dragging = false },
-                        )
-                        .padding(end = 3.dp),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    Box(
-                        Modifier.size(if (dragging) 8.dp else 6.dp, HANDLE).background(
-                            if (dragging) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            CircleShape,
-                        ),
-                    )
-                }
+                    Modifier.padding(end = 3.dp).size(if (dragging) 8.dp else 6.dp, HANDLE).clearAndSetSemantics {}.background(
+                        if (dragging) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        CircleShape,
+                    ),
+                )
             }
         }
     }

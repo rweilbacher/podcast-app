@@ -160,7 +160,7 @@ fun PlayerScreen(now: NowPlaying, model: AppModel, snackbar: SnackbarHostState, 
                     }
                 }
             }
-            PageDots(pages.currentPage, Modifier.padding(top = 4.dp, bottom = 14.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 now.episode.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -171,7 +171,7 @@ fun PlayerScreen(now: NowPlaying, model: AppModel, snackbar: SnackbarHostState, 
                 color = if (now.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             )
-            Spacer(Modifier.height(14.dp))
+            PageDots(pages.currentPage, Modifier.padding(vertical = 14.dp))
             Scrubber(now, model.player::seekTo)
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly,
@@ -202,7 +202,7 @@ fun PlayerScreen(now: NowPlaying, model: AppModel, snackbar: SnackbarHostState, 
     }
 }
 
-/** Which of the two pages above is showing: the picture or the description. */
+/** Which of the two pages is showing: the picture or the description. */
 @Composable
 private fun PageDots(selected: Int, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

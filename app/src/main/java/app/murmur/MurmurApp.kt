@@ -8,6 +8,7 @@ import app.murmur.data.Repository
 import app.murmur.data.Settings
 import app.murmur.download.Downloads
 import app.murmur.net.Directory
+import app.murmur.playback.PlaybackLog
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -38,6 +39,7 @@ class MurmurApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        PlaybackLog.start(this)
         Downloads.scheduleRefresh(this)
     }
 
@@ -49,5 +51,5 @@ class MurmurApp : Application(), SingletonImageLoader.Factory {
 }
 
 object BuildInfo {
-    const val VERSION = "0.7.0"
+    const val VERSION = "0.8.0"
 }

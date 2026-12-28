@@ -3,6 +3,7 @@ package app.murmur.playback
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -43,6 +44,9 @@ class PlayerConnection(
     private var future: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var visible = false
+
+    /** Since when the player has been waiting for data, as far as seen from here. 0 is "since before the app was opened". */
+    private var waitingSince = 0L
     private var waiting = ArrayList<(MediaController) -> Unit>()
     private val mutable = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = mutable.asStateFlow()
@@ -73,6 +77,8 @@ class PlayerConnection(
                 return@addListener
             }
             controller = connected
+            waitingSince = 0
+            mutable.value = mutable.value.copy(buffering = true)
             connected.addListener(listener)
             val actions = waiting
             waiting = ArrayList()
@@ -104,6 +110,8 @@ class PlayerConnection(
         future?.let(MediaController::releaseFuture)
         future = null
         controller = null
+        // What the player does unseen isn't known, so the next connection starts from nothing.
+        mutable.value = mutable.value.copy(buffering = false)
     }
 
     private fun withPlayer(action: (MediaController) -> Unit) {
@@ -148,7 +156,11 @@ class PlayerConnection(
         when {
             // The button shows play until the connection is there, and a second tap means the same as the first.
             c == null -> if (!state.value.starting) withPlayer(::start)
-            c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING) -> c.pause()
+            c.isPlaying -> c.pause()
+            // Nothing is to be heard, so a tap means play. Only one right after the start, or a second one, means stop.
+            c.playWhenReady && c.playbackState == Player.STATE_BUFFERING ->
+                if (SystemClock.elapsedRealtime() - waitingSince < KeepGoing.STUCK_MS) c.pause()
+                else c.sendCustomCommand(PlaybackService.AGAIN, Bundle.EMPTY)
             else -> start(c)
         }
     }
@@ -162,6 +174,8 @@ class PlayerConnection(
         }
         if (c.playbackState == Player.STATE_IDLE) c.prepare()
         if (c.playbackState == Player.STATE_ENDED) c.seekToDefaultPosition()
+        // Another app took the sound and never gave it back. Only a fresh start asks for it again.
+        if (c.playWhenReady && c.playbackState == Player.STATE_READY) c.pause()
         c.play()
     }
 
@@ -178,13 +192,18 @@ class PlayerConnection(
 
     private fun publish() {
         val c = controller ?: return
+        val waiting = c.playWhenReady && c.playbackState == Player.STATE_BUFFERING
+        if (waiting && !mutable.value.buffering && mutable.value.episodeId != 0L) waitingSince = SystemClock.elapsedRealtime()
         mutable.value = PlayerState(
             episodeId = c.currentMediaItem?.mediaId?.toLongOrNull() ?: 0,
             playing = c.isPlaying,
-            buffering = c.playWhenReady && c.playbackState == Player.STATE_BUFFERING,
+            buffering = waiting,
             positionMs = c.currentPosition,
             durationMs = c.duration.takeIf { it != C.TIME_UNSET } ?: 0,
-            error = c.playerError?.let { "Couldn't play this episode. Check your connection and press play to try again." },
+            error = c.playerError?.let {
+                if (c.playWhenReady && KeepGoing.temporary(it)) "No connection. It goes on as soon as there is one."
+                else "Couldn't play this episode. Check your connection and press play to try again."
+            },
         )
     }
 }

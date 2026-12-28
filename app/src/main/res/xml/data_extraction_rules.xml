@@ -4,6 +4,7 @@
     <cloud-backup>
         <exclude domain="external" path="." />
         <exclude domain="file" path="imported" />
+        <exclude domain="file" path="log" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="external" path="." />

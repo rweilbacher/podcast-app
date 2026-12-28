@@ -75,7 +75,7 @@ fun ShowScreen(model: AppModel, id: Long, onBack: () -> Unit, onNotes: (Long) ->
 
     Column(Modifier.fillMaxSize()) {
         TopBar(if (named) show.title else "", onBack) { ShowMenu(model, show, all.orEmpty(), onBack) }
-        Box(Modifier.fillMaxSize()) {
+        FastScroll(scroll, episodes, before = 2) {
             LazyColumn(Modifier.fillMaxSize(), scroll, contentPadding = PaddingValues(bottom = 24.dp)) {
                 item { Header(model, show) }
                 item {
@@ -121,7 +121,6 @@ fun ShowScreen(model: AppModel, id: Long, onBack: () -> Unit, onNotes: (Long) ->
                     )
                 }
             }
-            FastScroll(scroll, episodes, before = 2)
         }
     }
 }

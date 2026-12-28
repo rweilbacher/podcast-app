@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.murmur.data.HeadsetSkip
 import app.murmur.data.Setting
+import app.murmur.playback.PlaybackLog
 
 private val lengths = listOf(5, 10, 15, 20, 30, 45, 60, 90, 120)
 
@@ -94,6 +95,10 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
                 val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
                 val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                 runCatching { context.startActivity(if (unrestricted) list else request) }.onFailure { model.say("Your phone has no such setting.") }
+            }
+
+            Action("Share the playback log", "Says what happened when playing didn't start, for finding out why") {
+                PlaybackLog.share(context)
             }
 
             Section("Downloads")

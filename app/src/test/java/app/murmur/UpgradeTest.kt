@@ -182,6 +182,27 @@ class UpgradeTest {
         assertEquals(listOf("A"), continuing())
     }
 
+    @Test fun `Continue shows one episode per show, the last one heard`() = runBlocking {
+        suspend fun continuing() = db.episodes().inProgress().first().map { it.title }
+        serve(feed(1 to "A", 2 to "B"))
+        val ids = rows(repo.open(server.url("/f").toString())).associate { it.title to it.id }
+        serve(feed(1 to "C"))
+        val other = rows(repo.open(server.url("/g").toString())).single().id
+        val (a, b) = ids.getValue("A") to ids.getValue("B")
+        db.episodes().savePosition(a, 1000, now)
+        db.episodes().savePosition(other, 1000, now + 1)
+        db.episodes().savePosition(b, 1000, now + 2)
+        assertEquals(listOf("B", "C"), continuing())
+        // Taking it off doesn't bring up the one before.
+        db.episodes().setAside(b)
+        assertEquals(listOf("C"), continuing())
+        db.episodes().savePosition(a, 2000, now + 3)
+        assertEquals(listOf("A", "C"), continuing())
+        // Finishing it leaves the one before, unless that was taken off.
+        repo.setPlayed(a, true)
+        assertEquals(listOf("C"), continuing())
+    }
+
     @Test fun `counts episodes when the feed has no numbers`() = runBlocking {
         serve(feed(1 to "Buttons", 8 to "Chairs"))
         val id = repo.open(server.url("/f").toString(), subscribe = true)

@@ -56,6 +56,7 @@ class PlaybackService : MediaLibraryService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var exo: ExoPlayer
     private lateinit var player: SessionPlayer
+    private lateinit var keepGoing: KeepGoing
     private var session: MediaLibrarySession? = null
 
     /** The playing list as stored. The database is the truth and the player follows it. */
@@ -66,6 +67,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
+        PlaybackLog.add("Player created")
         exo = ExoPlayer.Builder(this)
             .setMediaSourceFactory(Streams.sources(this, app.http))
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(60_000, 300_000, 1_000, 2_500).build())
@@ -77,6 +79,11 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         exo.addListener(listener)
+        exo.addAnalyticsListener(LogEvents)
+        keepGoing = KeepGoing(this, exo, scope).also { it.start() }
+        setListener(object : Listener {
+            override fun onForegroundServiceStartNotAllowedException() = PlaybackLog.add("Android didn't allow playing from the background")
+        })
         player = SessionPlayer(exo, settings, ::step)
 
         session = MediaLibrarySession.Builder(this, player, callback)
@@ -131,6 +138,8 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        PlaybackLog.add("Player destroyed at ${exo.currentPosition}")
+        keepGoing.stop()
         savePosition()
         writes.close()
         SleepTimer.state.value = Sleep.Off
@@ -221,7 +230,7 @@ class PlaybackService : MediaLibraryService() {
             // Something else may have loaded an episode meanwhile.
             if (exo.mediaItemCount == 0) exo.setMediaItems(start.mediaItems, start.startIndex, start.startPositionMs)
         }
-        if (play) {
+        if (play && !keepGoing.pressed()) {
             exo.prepare()
             exo.play()
         }
@@ -335,6 +344,9 @@ class PlaybackService : MediaLibraryService() {
             // The download may have been removed after it was loaded. The episode can still be streamed.
             val item = exo.currentMediaItem ?: return
             val uri = item.localConfiguration?.uri
+            if (uri != null && uri.scheme != "file" && error.errorCode == PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE) {
+                Streams.forget(this@PlaybackService, uri)
+            }
             val row = rows[item.episodeId()] ?: return
             if (uri?.scheme == "file" && row.uri() != uri) scope.launch { load(row.id) }
         }
@@ -372,7 +384,7 @@ class PlaybackService : MediaLibraryService() {
     private val callback = object : MediaLibrarySession.Callback {
         override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
             val commands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
-            if (controller.packageName == packageName) commands.add(LOAD)
+            if (controller.packageName == packageName) commands.add(LOAD).add(AGAIN)
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
                 .setAvailableSessionCommands(commands.build()).build()
         }
@@ -380,8 +392,14 @@ class PlaybackService : MediaLibraryService() {
         override fun onCustomCommand(
             session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle,
         ): ListenableFuture<SessionResult> {
+            if (customCommand == AGAIN) {
+                PlaybackLog.add("App: play tapped while waiting")
+                if (!keepGoing.pressed()) exo.pause()
+                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+            }
             if (customCommand != LOAD) return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
             return scope.future {
+                PlaybackLog.add("App: play episode ${args.getLong(EPISODE)}")
                 load(args.getLong(EPISODE))
                 SessionResult(SessionResult.RESULT_SUCCESS)
             }
@@ -392,9 +410,14 @@ class PlaybackService : MediaLibraryService() {
             session: MediaSession, controllerInfo: MediaSession.ControllerInfo, intent: Intent,
         ): Boolean {
             val key = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return false
+            if (key.action == KeyEvent.ACTION_DOWN) PlaybackLog.add(
+                "Button ${KeyEvent.keyCodeToString(key.keyCode)} from ${controllerInfo.packageName}, ${LogEvents.describe(exo)}",
+            )
             val plays = key.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY || key.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
                 key.keyCode == KeyEvent.KEYCODE_HEADSETHOOK
             if (!plays || key.action != KeyEvent.ACTION_DOWN) return false
+            // It may have been stuck since before the listener looked.
+            if (exo.mediaItemCount > 0 && keepGoing.pressed()) return true
             if (exo.mediaItemCount > 0 || settings.currentEpisode.value == 0L) return false
             scope.launch { resume(play = true) }
             return true
@@ -457,6 +480,8 @@ class PlaybackService : MediaLibraryService() {
 
     companion object {
         const val EPISODE = "episode"
+        /** Play was tapped in the app while the player was waiting for data. */
+        val AGAIN = SessionCommand("app.murmur.AGAIN", Bundle.EMPTY)
         val LOAD = SessionCommand("app.murmur.LOAD", Bundle.EMPTY)
         private const val FADE_MS = 6_000L
         private const val ROOT = "root"

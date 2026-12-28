@@ -1,11 +1,17 @@
 package app.murmur.playback
 
 import android.content.Context
+import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
@@ -16,6 +22,7 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.asResponseBody
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -25,10 +32,25 @@ import java.util.concurrent.TimeUnit
 @OptIn(UnstableApi::class)
 object Streams {
     fun sources(context: Context, http: OkHttpClient) = DefaultMediaSourceFactory(
-        DefaultDataSource.Factory(context, OkHttpDataSource.Factory(client(http))),
+        // What has been loaded is also kept on disk, so that an episode carries on at once after Android has stopped the
+        // app, while the phone is still finding its network.
+        CacheDataSource.Factory().setCache(cache(context))
+            .setUpstreamDataSourceFactory(OkHttpDataSource.Factory(client(http)))
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+            .let { DefaultDataSource.Factory(context, it) },
         // Lets MP3 files without an index be seeked, also when the length stays unknown.
         DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true).setConstantBitrateSeekingAlwaysEnabled(true),
     ).setLoadErrorHandlingPolicy(KeepTrying)
+
+    private var kept: Cache? = null
+
+    @Synchronized
+    fun cache(context: Context): Cache = kept ?: SimpleCache(
+        File(context.cacheDir, "stream"), LeastRecentlyUsedCacheEvictor(200_000_000), StandaloneDatabaseProvider(context.applicationContext),
+    ).also { kept = it }
+
+    /** Some hosts put other ads into every copy of a file. Once the kept part doesn't fit the rest any more, it has to go. */
+    fun forget(context: Context, uri: Uri) = cache(context).removeResource(uri.toString())
 
     /**
      * A phone that wakes up, changes from Wi-Fi to mobile or drives through a tunnel has no connection for a while. The

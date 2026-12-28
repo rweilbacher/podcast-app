@@ -66,6 +66,10 @@ class StreamTest {
                 return response.build()
             }
         }
+        load(startMs)
+    }
+
+    private fun load(startMs: Long) {
         val context = ApplicationProvider.getApplicationContext<Application>()
         player = TestExoPlayerBuilder(context).setClock(clock)
             .setRenderersFactory(CapturingRenderersFactory(context, clock))
@@ -112,6 +116,20 @@ class StreamTest {
     @Test fun `keeps trying while the server can't be reached`() {
         play(ranges = true, length = true, startMs = 40_000, failures = 12)
         assertAt(40_000)
+    }
+
+    @Test fun `carries on without a network after the app was stopped`() {
+        play(ranges = true, length = true, startMs = 40_000)
+        player.play()
+        run { (this as TestPlayerRunHelper.ExoPlayerRunResult).untilPositionAtLeast(45_000) }
+        player.release()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse.Builder().code(404).build()
+        }
+        load(45_000)
+        player.play()
+        run { (this as TestPlayerRunHelper.ExoPlayerRunResult).untilPositionAtLeast(60_000) }
+        assertAt(60_000)
     }
 
     @Test fun `gives up at once when the episode is gone`() {

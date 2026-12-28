@@ -271,7 +271,7 @@ private fun EpisodeList(
     val progress by Downloads.progress.collectAsStateWithLifecycle()
     val download = rememberDownloadAction(model)
     val scroll = rememberLazyListState()
-    Box(Modifier.fillMaxSize()) {
+    FastScroll(scroll, episodes) {
         LazyColumn(Modifier.fillMaxSize(), scroll, contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp)) {
             if (episodes.isEmpty()) item { empty() }
             items(episodes, key = { it.id }) { episode ->
@@ -282,6 +282,5 @@ private fun EpisodeList(
                 )
             }
         }
-        FastScroll(scroll, episodes)
     }
 }
