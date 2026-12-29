@@ -47,6 +47,7 @@ class Settings(context: Context) {
     val continuous = bool("continuous", true)
     val wifiOnlyDownloads = bool("wifiOnly", true)
     val deletePlayedDownloads = bool("deletePlayed", false)
+    val nightlyUpdates = bool("nightlyUpdates", true)
 
     /** The episode last loaded in the player. Survives restarts, so it is what a headset press resumes. */
     val currentEpisode = Setting(prefs.getLong("current", 0L)) { prefs.edit { putLong("current", it) } }

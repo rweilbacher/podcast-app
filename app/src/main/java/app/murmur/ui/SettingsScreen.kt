@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,9 +37,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.murmur.BuildInfo
 import app.murmur.data.HeadsetSkip
 import app.murmur.data.Setting
 import app.murmur.playback.PlaybackLog
+import app.murmur.update.UpdateState
 
 private val lengths = listOf(5, 10, 15, 20, 30, 45, 60, 90, 120)
 
@@ -73,6 +76,9 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         TopBar("Settings", onBack)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
+            // First, so that a notice about a new version leads straight to it.
+            Updates(model)
+
             Section("Colour")
             ColourPicker(model)
 
@@ -109,6 +115,48 @@ fun SettingsScreen(model: AppModel, onBack: () -> Unit) {
             Action("Import", "From an OPML file or a Podcast Addict backup, which also brings over what you've played") { import.launch(arrayOf("*/*")) }
             Action("Export", "Saves your shows as an OPML file") { export.launch("podcast-subscriptions.opml") }
         }
+    }
+}
+
+@Composable
+private fun Updates(model: AppModel) {
+    val updates = model.updates
+    val context = LocalContext.current
+    val state by updates.state.collectAsStateWithLifecycle()
+    var allowed by remember { mutableStateOf(true) }
+    /** Whether the listener is on the way to Android's settings to allow the update they asked for. */
+    var waiting by rememberSaveable { mutableStateOf(false) }
+    fun askPermission() = runCatching { context.startActivity(updates.permissionPage()) }
+        .onFailure { model.say("Your phone has no such setting.") }
+    LifecycleResumeEffect(Unit) {
+        allowed = updates.allowed()
+        if (waiting && allowed) updates.now()
+        waiting = false
+        onPauseOrDispose {}
+    }
+
+    Section("Updates")
+    val installed = "You have version ${BuildInfo.VERSION}"
+    val (title, text) = when (val now = state) {
+        UpdateState.Idle -> "Update now" to installed
+        UpdateState.Checking -> "Looking for a new version" to installed
+        UpdateState.Newest -> "Update now" to "$installed, the newest one"
+        is UpdateState.Downloading -> "Downloading version ${now.version}" to "${(now.progress * 100).toInt()} %"
+        is UpdateState.NotAllowed -> "Install version ${now.version}" to "Tap to allow it. Android asks for this once"
+        is UpdateState.Installing -> "Installing version ${now.version}" to "The app closes for a moment"
+        is UpdateState.Failed -> "Update now" to now.message
+    }
+    Action(title, text) {
+        if (state is UpdateState.NotAllowed && !updates.allowed()) {
+            waiting = true
+            askPermission()
+        } else {
+            updates.now()
+        }
+    }
+    Toggle("Update at night", "Installs new versions by itself while nothing is playing", model.settings.nightlyUpdates)
+    if (!allowed && state !is UpdateState.NotAllowed) {
+        Action("Allow the app to install updates", "Android asks for this once. Until then you get a notice instead") { askPermission() }
     }
 }
 

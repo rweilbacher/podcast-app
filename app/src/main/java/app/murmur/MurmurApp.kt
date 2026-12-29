@@ -9,6 +9,8 @@ import app.murmur.data.Settings
 import app.murmur.download.Downloads
 import app.murmur.net.Directory
 import app.murmur.playback.PlaybackLog
+import app.murmur.update.UpdateWorker
+import app.murmur.update.Updates
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -36,11 +38,13 @@ class MurmurApp : Application(), SingletonImageLoader.Factory {
     val settings: Settings by lazy { Settings(this) }
     val directory: Directory by lazy { Directory(http) }
     val repo: Repository by lazy { Repository(this, db, http, directory, settings) }
+    val updates: Updates by lazy { Updates(this, http) }
 
     override fun onCreate() {
         super.onCreate()
         PlaybackLog.start(this)
         Downloads.scheduleRefresh(this)
+        UpdateWorker.schedule(this)
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
@@ -51,5 +55,5 @@ class MurmurApp : Application(), SingletonImageLoader.Factory {
 }
 
 object BuildInfo {
-    const val VERSION = "0.8.0"
+    const val VERSION = "0.9.0"
 }

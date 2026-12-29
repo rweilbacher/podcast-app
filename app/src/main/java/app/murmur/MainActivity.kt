@@ -34,9 +34,11 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         model.player.connect()
+        model.updates.visible = true
     }
 
     override fun onStop() {
+        model.updates.visible = false
         model.player.disconnect()
         super.onStop()
     }
@@ -50,6 +52,7 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra(OPEN_PLAYER, false)) model.playerOpen.value = true
         // Reopening from recents replays the old intent.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (intent.getBooleanExtra(UPDATE, false)) model.updateAsked()
         when (intent.action) {
             Intent.ACTION_VIEW -> intent.data?.let { model.addFiles(listOf(it)) }
             Intent.ACTION_SEND -> {
@@ -68,5 +71,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val OPEN_PLAYER = "open_player"
+        const val UPDATE = "update"
     }
 }

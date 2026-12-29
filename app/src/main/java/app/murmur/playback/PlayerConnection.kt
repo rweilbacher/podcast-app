@@ -179,6 +179,8 @@ class PlayerConnection(
         c.play()
     }
 
+    fun pause() = withPlayer { it.pause() }
+
     fun skipBack() = withPlayer { it.seekBack() }
     fun skipForward() = withPlayer { it.seekForward() }
     fun seekTo(positionMs: Long) = withPlayer {
